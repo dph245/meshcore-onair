@@ -1,5 +1,6 @@
 """Administrative authentication, isolation and write lifecycle on a temporary archive."""
 import asyncio
+from datetime import datetime
 from http.cookies import SimpleCookie
 import json
 from pathlib import Path
@@ -11,10 +12,12 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 
+import onair_admin
 from onair_admin_auth import AdminAuth, COOKIE, IDLE_AGE, MAX_AGE, read_verifier, write_verifier
 from onair_archive import Archive
 from onair_web import app
-from test_public_repeater_policy import MOVED, MOVED_SIGNER, OLD_LAT, OLD_LON, signed_advert
+from test_public_repeater_policy import MOVED, MOVED_SIGNER, OLD_LAT, OLD_LON, VISIBLE, VISIBLE_SIGNER, iso, signed_advert
+from test_trace import reception
 
 ORIGIN = 'https://admin.example.test'
 WG_CLIENT = '10.81.0.2'
@@ -53,6 +56,10 @@ async def request(path, *, method='GET', data=None, raw=None, cookie='', origin=
 
 def decode(response):
     return json.loads(response[2])
+
+
+def confirmed(proposal, review):
+    return {**proposal, 'confirmation': review['confirmation'], 'preview_context': review['preview_context']}
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):
@@ -135,6 +142,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((landing[0], landing[1][b'location']), (303, b'/admin/login'))
         for path, method in (('/api/admin/session', 'GET'), ('/api/admin/logout', 'POST'),
                              ('/api/admin/repeaters', 'GET'), (f'/api/admin/repeaters/{MOVED}', 'GET'),
+                             (f'/api/admin/repeaters/{MOVED}/audit', 'GET'),
                              (f'/api/admin/repeaters/{MOVED}/preview', 'POST'),
                              (f'/api/admin/repeaters/{MOVED}', 'PUT')):
             with self.subTest(path=path, method=method):
@@ -209,19 +217,20 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(review['before_effective']['position']['latitude'], OLD_LAT)
         self.assertEqual(review['after_effective']['status'], 'ignored')
         self.assertEqual(decode(await request(entry, **first)), original)
-        token = review['confirmation']
-        self.assertEqual((await request(entry, method='PUT', data={**proposal, 'confirmation': token},
+        first_draft = confirmed(proposal, review)
+        self.assertEqual((await request(entry, method='PUT', data=first_draft,
                                         cookie=first_cookie, origin=ORIGIN))[0], 403)
-        self.assertEqual((await request(entry, method='PUT', data={**proposal, 'confirmation': ''}, **first))[0], 409)
-        self.assertEqual((await request(entry, method='PUT', data={**proposal, 'note': 'Abweichend',
-                                                                   'confirmation': token}, **first))[0], 409)
-        self.assertEqual((await request(entry, method='PUT', data={**proposal, 'confirmation': token}, **second))[0], 409)
+        self.assertEqual((await request(entry, method='PUT', data={**first_draft, 'confirmation': ''}, **first))[0], 409)
+        self.assertEqual((await request(entry, method='PUT', data={**first_draft, 'note': 'Abweichend'}, **first))[0], 409)
+        self.assertEqual((await request(entry, method='PUT', data=first_draft, **second))[0], 409)
+        self.assertEqual((await request(entry, method='PUT', data={**first_draft, 'preview_context': '0'*64},
+                                        **first))[0], 409)
         with patch('onair_admin_auth.PREVIEW_AGE', 0):
-            self.assertEqual((await request(entry, method='PUT', data={**proposal, 'confirmation': token}, **first))[0], 409)
-        second_token = decode(await request(entry+'/preview', method='POST', data=proposal, **second))['confirmation']
+            self.assertEqual((await request(entry, method='PUT', data=first_draft, **first))[0], 409)
+        second_review = decode(await request(entry+'/preview', method='POST', data=proposal, **second))
         writes = await asyncio.gather(
-            request(entry, method='PUT', data={**proposal, 'confirmation': token}, **first),
-            request(entry, method='PUT', data={**proposal, 'confirmation': second_token}, **second))
+            request(entry, method='PUT', data=first_draft, **first),
+            request(entry, method='PUT', data=confirmed(proposal, second_review), **second))
         self.assertEqual(sorted(response[0] for response in writes), [200, 409])
         applied = decode(await request(entry, **first))
         self.assertEqual(applied['settings']['revision'], 1)
@@ -229,21 +238,131 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(applied['original_position']['latitude'], OLD_LAT)
         self.assertEqual((await request(entry+'/preview', method='POST', data=proposal, **first))[0], 409)
         self.assertNotIn(MOVED.encode(), (await request('/api/map-nodes'))[2])
-        self.assertNotIn(NOTE.encode(), (await request('/api/archive'))[2])
+        self.assertNotIn(b'Intern, vertraulich', (await request('/api/archive'))[2])
         release = {**proposal, 'revision': 1, 'ignored': False}
         review = decode(await request(entry+'/preview', method='POST', data=release, **first))
         self.assertEqual(review['after_effective']['position']['latitude'], 54.0)
         self.assertTrue(review['after_effective']['position']['approximate'])
-        finish = await request(entry, method='PUT', data={**release, 'confirmation': review['confirmation']}, **first)
+        finish = await request(entry, method='PUT', data=confirmed(release, review), **first)
         self.assertEqual(decode(finish)['revision'], 2)
         payload = decode(await request('/api/archive'))['items'][0]['packet']
         self.assertIsNone(payload['raw_hex'])
         self.assertEqual(payload['decoded']['advert']['latitude'], 54.0)
-        self.assertNotIn(NOTE.encode(), (await request('/api/map-nodes'))[2])
+        self.assertNotIn(b'Intern, vertraulich', (await request('/api/map-nodes'))[2])
         with self.archive.connect() as db:
             persisted = json.loads(db.execute('SELECT packet_json FROM packets').fetchone()[0])
             self.assertEqual(persisted['raw_hex'], self.advert.raw_hex)
             self.assertEqual(persisted['decoded']['advert']['latitude'], OLD_LAT)
+        newest = decode(await request(entry+'/audit', query={'limit': 1}, **first))
+        entry_row, = newest['items']
+        self.assertEqual(entry_row['actions'], ['release'])
+        self.assertEqual(entry_row['administrator'], 'local-admin')
+        self.assertEqual(entry_row['public_key'], MOVED)
+        self.assertEqual(datetime.fromisoformat(entry_row['changed_at']).utcoffset().total_seconds(), 0)
+        self.assertEqual(entry_row['before']['revision'], 1)
+        self.assertEqual(entry_row['after']['revision'], 2)
+        older = decode(await request(entry+'/audit', query={'before': newest['next_before']}, **first))
+        row, = older['items']
+        self.assertEqual(row['actions'], ['ignore', 'set_override', 'edit_note'])
+        self.assertEqual(row['after']['note'], NOTE)
+        self.assertIsNone(older['next_before'])
+        self.assertEqual((await request(entry+'/audit'))[0], 401)
+
+    def add_trace(self, tag, path, snrs, *, observer=VISIBLE, stamp=None):
+        packet = reception(tag=tag, route=''.join(key[:8] for key in path), flags=2,
+                           snrs=snrs, observer=observer)
+        packet['received_at'] = iso(self.received + 5 if stamp is None else stamp)
+        with self.archive.connect() as db:
+            self.archive._write(db, [packet])
+            return db.execute('SELECT MAX(id) FROM packets').fetchone()[0]
+
+    async def test_trace_impact_matches_views_and_changed_evidence_requires_new_review(self):
+        cookie, csrf = await self.login()
+        auth = dict(cookie=cookie, csrf=csrf, origin=ORIGIN)
+        entry = '/api/admin/repeaters/' + MOVED
+        with self.archive.connect() as db:
+            self.archive._write(db, [signed_advert(VISIBLE_SIGNER, self.received, 'Reference', 52, 10).to_dict()])
+        self.add_trace(201, (VISIBLE, MOVED), (2, 4))
+        self.add_trace(201, (VISIBLE, MOVED), (2, 4), observer='ee'*32)  # Same measurement.
+        unobserved = self.add_trace(202, (VISIBLE, MOVED), (2,))
+        self.add_trace(203, (VISIBLE,), ())
+        proposal = dict(revision=0, ignored=False, note='', override=dict(
+            latitude=54., longitude=11., valid_from=self.received + 5, approximate=True))
+        moved = decode(await request(entry+'/preview', method='POST', data=proposal, **auth))
+        self.assertEqual(moved['impact'], dict(measurements=2, measurements_shown=0, measurements_hidden=0,
+                                               samples_mapped=0, samples_unmapped=0, samples_moved=1))
+        sample_before = decode(await request('/api/trace-links', query={'compact': 'true'}))
+        self.assertEqual(sample_before['summary']['visible_samples'], 1)
+        self.add_trace(204, (VISIBLE, MOVED), (3, 5))
+        stale = await request(entry, method='PUT', data=confirmed(proposal, moved), **auth)
+        self.assertEqual(stale[0], 409)
+        self.assertIn('Datenbasis', decode(stale)['detail'])
+        current = decode(await request(entry+'/preview', method='POST', data=proposal, **auth))
+        self.assertEqual(current['impact']['measurements'], 3)
+        self.assertEqual(current['impact']['samples_moved'], 2)
+        original_database = onair_admin._database
+        intervened = False
+        def concurrent_reception(request, work, *, write=False):
+            nonlocal intervened
+            if write and not intervened:
+                intervened = True
+                self.add_trace(204, (VISIBLE, MOVED), (3, 5), observer='ed'*32)
+            return original_database(request, work, write=write)
+        with patch.object(onair_admin, '_database', concurrent_reception):
+            race = await request(entry, method='PUT', data=confirmed(proposal, current), **auth)
+        self.assertTrue(intervened)
+        self.assertEqual(race[0], 409)
+        self.assertFalse(decode(await request(entry+'/audit', **auth))['items'])
+        current = decode(await request(entry+'/preview', method='POST', data=proposal, **auth))
+        self.assertEqual(current['impact']['measurements'], 3)
+        self.assertEqual((await request(entry, method='PUT', data=confirmed(proposal, current), **auth))[0], 200)
+        detail = decode(await request(f'/api/map-traces/{unobserved}'))
+        self.assertEqual(detail['hops'][-1]['position']['latitude'], 54.)
+        after_move = decode(await request('/api/trace-links', query={'compact': 'true'}))
+        self.assertEqual(after_move['summary']['visible_samples'], 2)
+        hide = {**proposal, 'ignored': True, 'revision': 1}
+        hide_review = decode(await request(entry+'/preview', method='POST', data=hide, **auth))
+        self.assertEqual(hide_review['impact']['measurements_hidden'], 3)
+        self.assertEqual(hide_review['impact']['samples_unmapped'], 2)
+        self.assertEqual((await request(entry, method='PUT', data=confirmed(hide, hide_review), **auth))[0], 200)
+        after_hide = decode(await request('/api/trace-links', query={'compact': 'true'}))
+        self.assertEqual(after_move['summary']['measurements'] - after_hide['summary']['measurements'], 3)
+        self.assertEqual(after_move['summary']['visible_samples'] - after_hide['summary']['visible_samples'], 2)
+
+        # A repeater known through manual metadata can get its first mappable directed sample.
+        self.add_trace(205, (VISIBLE, MANUAL), (1, 4))
+        manual = '/api/admin/repeaters/' + MANUAL
+        show = {**proposal, 'revision': 0}
+        review = decode(await request(manual+'/preview', method='POST', data=show, **auth))
+        self.assertEqual(review['impact']['samples_mapped'], 1)
+
+    async def test_audit_failure_rolls_back_and_note_only_skips_public_revision(self):
+        cookie, csrf = await self.login()
+        auth = dict(cookie=cookie, csrf=csrf, origin=ORIGIN)
+        entry = '/api/admin/repeaters/' + MOVED
+        proposal = dict(revision=0, ignored=True, note=NOTE, override=None)
+        original = self.archive.repeater_policy().revision
+        with self.archive.connect() as db, db:
+            db.execute('''CREATE TRIGGER reject_audit BEFORE INSERT ON repeater_admin_audit
+                BEGIN SELECT RAISE(ABORT,'test'); END''')
+        review = decode(await request(entry+'/preview', method='POST', data=proposal, **auth))
+        self.assertEqual((await request(entry, method='PUT', data=confirmed(proposal, review), **auth))[0], 503)
+        self.assertEqual(self.archive.repeater_policy().revision, original)
+        self.assertEqual(decode(await request(entry, **auth))['settings']['revision'], 0)
+        self.assertFalse(decode(await request(entry+'/audit', **auth))['items'])
+        with self.archive.connect() as db, db:
+            db.execute('DROP TRIGGER reject_audit')
+            db.execute('UPDATE trace_repeater_backfill SET done=0')
+        pending = await request(entry+'/preview', method='POST', data=proposal, **auth)
+        self.assertEqual(pending[0], 503)
+        note = {**proposal, 'ignored': False}
+        review = decode(await request(entry+'/preview', method='POST', data=note, **auth))
+        self.assertIsNone(review['impact'])
+        self.assertEqual((await request(entry, method='PUT', data=confirmed(note, review), **auth))[0], 200)
+        self.assertEqual(self.archive.repeater_policy().revision, original)
+        row, = decode(await request(entry+'/audit', **auth))['items']
+        self.assertEqual(row['actions'], ['edit_note'])
+        self.assertEqual(row['after']['note'], NOTE)
 
     async def test_malformed_values_and_large_bodies_fail_without_changes(self):
         cookie, csrf = await self.login()

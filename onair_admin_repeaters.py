@@ -1,11 +1,13 @@
 """Protected repeater reads and short, revision-checked administrative writes."""
 import json
+from datetime import datetime, timezone
 import re
 import sqlite3
 import time
 
 from onair_positions import ADVERT_WHERE, KEY_EXPR
 from onair_repeater_policy import effective_override
+from onair_admin_history import evidence_watermark, fingerprint, trace_impact
 
 KEY = re.compile(r'[a-fA-F0-9]{64}')
 DEFAULT_SETTINGS = dict(ignored=False, override=None, note='', revision=0)
@@ -38,6 +40,10 @@ class ChangedRepeater(ValueError):
     pass
 
 
+class PreviewRace(RuntimeError):
+    pass
+
+
 def public_key(value):
     if not KEY.fullmatch(value):
         raise ValueError('Vollständiger Public Key mit 64 Hexzeichen erforderlich.')
@@ -51,7 +57,7 @@ def _coordinate(value, minimum, maximum):
 def parse_proposal(body, *, confirmed=False):
     allowed = {'revision', 'ignored', 'override', 'note'}
     if confirmed:
-        allowed.add('confirmation')
+        allowed.update(('confirmation', 'preview_context'))
     if not isinstance(body, dict) or set(body) != allowed:
         raise ValueError('Ungültige Änderung. Bitte Formular neu laden.')
     if type(body['revision']) is not int or not 0 <= body['revision'] < 2**63 - 1:
@@ -76,13 +82,15 @@ def parse_proposal(body, *, confirmed=False):
         override = dict(latitude=float(lat), longitude=float(lon),
                         valid_from=None if stamp is None else float(stamp), approximate=override['approximate'])
     settings = dict(revision=body['revision'], ignored=body['ignored'], override=override, note=note)
-    if confirmed and (not isinstance(body['confirmation'], str) or len(body['confirmation']) > 83):
+    if confirmed and (not isinstance(body['confirmation'], str) or len(body['confirmation']) > 83
+                      or not isinstance(body['preview_context'], str)
+                      or not re.fullmatch('[0-9a-f]{64}', body['preview_context'])):
         raise ValueError('Ungültige Bestätigung.')
     return settings
 
 
-def proposal_text(key, settings):
-    return json.dumps([key, settings], sort_keys=True, ensure_ascii=True, separators=(',', ':'))
+def proposal_text(key, settings, context):
+    return json.dumps([key, settings, context], sort_keys=True, ensure_ascii=True, separators=(',', ':'))
 
 
 def _settings(row):
@@ -174,18 +182,27 @@ def repeater(db, key, *, now=None):
     return _describe(db, row, now, details=True)
 
 
-def preview(db, key, settings):
+def preview(db, key, settings, *, position_cache=None):
     now = time.time()
     item = repeater(db, key, now=now)
     before = item['settings']
     if settings['revision'] != before['revision']:
         raise ChangedRepeater('Der Repeater wurde zwischenzeitlich geändert. Bitte neu laden.')
     changed = [field for field in ('ignored', 'override', 'note') if before[field] != settings[field]]
-    return dict(before=before, after=settings, changed=changed,
-                before_effective=item['effective'], after_effective=_effective(item, settings, now))
+    result = dict(before=before, after=settings, changed=changed,
+                  before_effective=item['effective'], after_effective=_effective(item, settings, now))
+    watermark = None
+    if 'ignored' in changed or 'override' in changed:
+        impact, witness = trace_impact(db, key, settings, position_cache=position_cache)
+        result.update(impact=impact, preview_context=fingerprint(
+            [witness, result['before_effective'], result['after_effective']]))
+        watermark = evidence_watermark(db)
+    else:
+        result.update(impact=None, preview_context=fingerprint('notes'))
+    return result, watermark
 
 
-def save(db, key, settings):
+def save(db, key, settings, administrator, watermark):
     """Write a single row under a reserved writer lock. Keep revisions even after reset."""
     db.row_factory = sqlite3.Row
     current = db.execute('SELECT * FROM repeater_admin WHERE public_key=?', (key,)).fetchone()
@@ -195,6 +212,8 @@ def save(db, key, settings):
         raise ChangedRepeater('Der Repeater wurde zwischenzeitlich geändert. Bitte neu laden.')
     if before['revision'] != settings['revision']:
         raise ChangedRepeater('Der Repeater wurde zwischenzeitlich geändert. Bitte neu laden.')
+    if watermark is not None and evidence_watermark(db) != watermark:
+        raise PreviewRace
     # A manual-only identity can disappear between its preview and this transaction.
     if current is None and not db.execute('''SELECT 1 FROM nodes WHERE public_key=? AND node_type=2
         UNION ALL SELECT 1 FROM manual_nodes m WHERE m.public_key=? AND NOT EXISTS
@@ -210,3 +229,27 @@ def save(db, key, settings):
         note=excluded.note, revision=excluded.revision''',
         (key, settings['ignored'], override.get('latitude'), override.get('longitude'),
          override.get('valid_from'), override.get('approximate', False), settings['note'], before['revision'] + 1))
+    actions = []
+    if before['ignored'] != settings['ignored']:
+        actions.append('ignore' if settings['ignored'] else 'release')
+    if before['override'] != settings['override']:
+        actions.append('set_override' if settings['override'] else 'clear_override')
+    if before['note'] != settings['note']:
+        actions.append('edit_note')
+    after = dict(settings, revision=before['revision'] + 1)
+    db.execute('''INSERT INTO repeater_admin_audit
+        (public_key,administrator,action,changed_at,before_json,after_json) VALUES (?,?,?,?,?,?)''',
+        (key, administrator, ','.join(actions), time.time(), json.dumps(before), json.dumps(after)))
+
+
+def audit(db, key, before, limit):
+    db.row_factory = sqlite3.Row
+    rows = db.execute('''SELECT id,public_key,administrator,action,changed_at,before_json,after_json
+        FROM repeater_admin_audit WHERE public_key=? AND id<?
+        ORDER BY id DESC LIMIT ?''', (key, before, limit + 1)).fetchall()
+    items = [dict(id=row['id'], public_key=row['public_key'], administrator=row['administrator'],
+                  actions=row['action'].split(','),
+                  changed_at=datetime.fromtimestamp(row['changed_at'], timezone.utc).isoformat(),
+                  before=json.loads(row['before_json']), after=json.loads(row['after_json']))
+             for row in rows[:limit]]
+    return dict(items=items, next_before=items[-1]['id'] if len(rows) > limit else None)

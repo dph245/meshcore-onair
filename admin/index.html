@@ -70,12 +70,23 @@
         </fieldset>
       </form>
       <p id="admin-edit-status" role="status"></p>
+      <details id="admin-audit">
+        <summary>Änderungsprotokoll</summary>
+        <p id="admin-audit-status" role="status"></p>
+        <ol id="admin-audit-items"></ol>
+        <button id="admin-audit-more" type="button" hidden>Ältere Änderungen</button>
+      </details>
     </section>
   </div>
   <dialog id="admin-confirmation" aria-labelledby="admin-confirmation-title">
     <h2 id="admin-confirmation-title">Änderungen bestätigen</h2>
     <p id="admin-confirmation-name"></p>
     <dl id="admin-changes"></dl>
+    <section id="admin-impact" aria-labelledby="admin-impact-title" hidden>
+      <h3 id="admin-impact-title">Historische TRACE-Auswirkungen</h3>
+      <p id="admin-impacted-measurements"></p>
+      <p id="admin-impacted-samples"></p>
+    </section>
     <p id="admin-confirmation-status" role="status"></p>
     <div class="admin-actions">
       <button id="admin-back" type="button" autofocus>Zurück zur Bearbeitung</button>

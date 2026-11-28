@@ -118,6 +118,7 @@ class Dashboard:
         self.public_policy = RepeaterPolicy()
         self._policy_key = self.public_policy.current_key(time.time())
         self.public_revision = 0
+        self.public_policy_revision = None
         self.dropped = 0
         self.connected = False
         self.noise_floor = None
@@ -206,6 +207,7 @@ class Dashboard:
                 "radio_observers": radio,
                 "trace_revision": getattr(self.archive, 'trace_revision', 0),
                 "public_view_revision": self.public_revision,
+                "public_policy_revision": self.public_policy_revision,
                 "observer_activity": activity,
                 "dropped": self.dropped, "max_groups": MAX_GROUPS,
                 "max_receptions": MAX_RECEPTIONS}
@@ -219,10 +221,20 @@ class Dashboard:
                 policy = await asyncio.to_thread(read)
             except sqlite3.Error:
                 policy = None
-            key = policy.current_key(time.time()) if policy is not None else None
+            stamp = time.time()
+            key = policy.current_key(stamp) if policy is not None else None
             if key == self._policy_key:
                 return
+            previous = self.public_policy
+            revision = ':'.join(map(str, (*policy.revision, key[1]))) if policy and policy.revision else None
+            if policy is None:
+                revision = 'unavailable'
             self.public_policy, self._policy_key = policy, key
+            self.public_policy_revision = revision
+            if (previous is not None and previous.revision is None and policy and policy.revision
+                    and previous.signature == policy.signature):
+                self._websocket_snapshot = None
+                return
             self.public_revision += 1
             self.store = PacketStore()
             self.sequence += 1

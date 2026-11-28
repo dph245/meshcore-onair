@@ -40,7 +40,8 @@ class ManualTests(unittest.TestCase):
 
     def real_dump(self):
         with self.archive.connect() as db:
-            return [line for line in db.iterdump() if not line.startswith('INSERT INTO "manual_nodes"')]
+            return [line for line in db.iterdump()
+                    if not line.startswith(('INSERT INTO "manual_nodes"', 'INSERT INTO "repeater_admin_state"'))]
 
     def test_crud_and_no_real_data_changes(self):
         before = self.real_dump()

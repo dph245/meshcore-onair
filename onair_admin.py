@@ -9,6 +9,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from onair_admin_auth import COOKIE, COOKIE_FLAGS, LOGIN_INTERVAL, MAX_AGE
+from onair_admin_history import TraceIndexPending
 import onair_admin_repeaters as repeaters
 from onair_assets import render_page
 
@@ -44,6 +45,8 @@ def _database(request, work, *, write=False):
         raise HTTPException(404, str(exc)) from exc
     except repeaters.ChangedRepeater as exc:
         raise HTTPException(409, str(exc)) from exc
+    except TraceIndexPending as exc:
+        raise HTTPException(503, str(exc), headers={'Retry-After': '5'}) from exc
     except sqlite3.Error as exc:
         raise HTTPException(503, 'Archiv momentan nicht verfügbar. Bitte erneut versuchen.') from exc
 
@@ -115,15 +118,44 @@ def repeater(request: Request, key: str):
     return _database(request, lambda db: repeaters.repeater(db, key))
 
 
+@router.get('/api/admin/repeaters/{key}/audit')
+def audit(request: Request, key: str, before: int = 2**63 - 1, limit: int = 30):
+    key = _validate(repeaters.public_key, key)
+    if not 1 <= before < 2**63 or not 1 <= limit <= 100:
+        raise HTTPException(422, 'Ungültiger Seitenfilter.')
+    return _database(request, lambda db: repeaters.audit(db, key, before, limit))
+
+
 @router.post('/api/admin/repeaters/{key}/preview')
 async def preview(request: Request, key: str):
     key = _validate(repeaters.public_key, key)
     settings = _validate(repeaters.parse_proposal, await _body(request))
-    result = await run_in_threadpool(_database, request, lambda db: repeaters.preview(db, key, settings))
+    result, _ = await run_in_threadpool(_review, request, key, settings)
     if result['changed']:
         result['confirmation'] = request.app.state.admin_auth.confirm_changes(
-            request.state.admin_session, repeaters.proposal_text(key, settings))
+            request.state.admin_session, repeaters.proposal_text(key, settings, result['preview_context']))
     return result
+
+
+def _review(request, key, settings):
+    archive = request.app.state.archive
+    return _database(request, lambda db: archive.review_repeater(db, key, settings))
+
+
+def _checked_save(request, key, settings, context):
+    # The expensive preview is always evaluated on a read snapshot. Only the
+    # watermark and the optimistic edit are checked under the SQLite writer lock.
+    for _ in range(3):
+        result, watermark = _review(request, key, settings)
+        if result['preview_context'] != context:
+            raise HTTPException(409, 'Die Datenbasis hat sich seit der Vorschau geändert. Erneut prüfen.')
+        try:
+            _database(request, lambda db: repeaters.save(
+                db, key, settings, request.state.admin_session.administrator, watermark), write=True)
+        except repeaters.PreviewRace:
+            continue
+        return watermark is not None
+    raise HTTPException(409, 'Die Datenbasis ändert sich gerade. Bitte erneut prüfen.')
 
 
 @router.put('/api/admin/repeaters/{key}')
@@ -131,8 +163,12 @@ async def save(request: Request, key: str):
     key = _validate(repeaters.public_key, key)
     body = await _body(request)
     settings = _validate(repeaters.parse_proposal, body, confirmed=True)
+    context = body['preview_context']
     if not request.app.state.admin_auth.confirm_changes(request.state.admin_session,
-            repeaters.proposal_text(key, settings), body['confirmation']):
+            repeaters.proposal_text(key, settings, context), body['confirmation']):
         raise HTTPException(409, 'Änderungen erneut prüfen und bestätigen.')
-    await run_in_threadpool(_database, request, lambda db: repeaters.save(db, key, settings), write=True)
+    public_changed = await run_in_threadpool(_checked_save, request, key, settings, context)
+    dashboard = getattr(request.app.state, 'dashboard', None)
+    if public_changed and dashboard is not None:
+        await dashboard.refresh_policy()
     return {'saved': True, 'revision': settings['revision'] + 1}

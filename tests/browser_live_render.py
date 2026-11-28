@@ -32,7 +32,7 @@ def policy_change_clears_public_buffer(browser):
     assert 'Geschützte alte Rohdarstellung' in page.locator('#raw-output').inner_text()
     with page.expect_navigation(wait_until='load'):
         snapshot(1, [])
-    page.locator('#tab-raw').click()
+    assert page.locator('#tab-raw').get_attribute('aria-selected') == 'true'
     assert 'Geschützte alte Rohdarstellung' not in page.locator('#raw-output').inner_text()
     snapshot(1, ['Öffentliche neue Rohdarstellung'])
     assert 'Öffentliche neue Rohdarstellung' in page.locator('#raw-output').inner_text()

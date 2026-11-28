@@ -1,5 +1,22 @@
 # Projektstand
 
+## Administrative Repeater-Verwaltung, Sprint 4
+
+Stand 28.11.2026. Die Admin-Vorschau zählt betroffene historische
+TRACE-Messungen und gerichtete Samples. Ein inkrementeller Index
+erfasst auch nicht mitgehörte Routen-Hops. Änderungen und Audit-Einträge
+werden atomar gespeichert. Die öffentliche Revision bleibt über einen
+Neustart erhalten und berücksichtigt auch geplante Gültigkeitsbeginne.
+Eine reine Notizänderung erzeugt einen Audit-Eintrag ohne öffentliche
+Invalidierung.
+
+290 Python-Tests, 19 Deno-Skripte und drei Chromium-Regressionsläufe
+bestanden. Die warme Vorschau dauerte auf dem lokalen Archiv im Median
+49,05 ms für Ignore und 42,49 ms für eine Standortüberschreibung. Die
+Schreibtransaktionen einschließlich Audit und Commit lagen im Median
+unter 2 ms.
+[Datenmodell, Revisionsregeln und Abnahme](docs/repeater-admin.md#sprint-4--trace-vorschau-audit-und-cache-revisionen)
+
 ## Administrative Repeater-Verwaltung, Sprint 3
 
 Stand 28.11.2026. Unter `/admin` steht die standardmäßig deaktivierte

@@ -33,6 +33,7 @@ from onair_observer_radio import current_radio_profiles, migrate_radio, radio_pr
 from onair_neighbors import (record_path, record_path_pairs, rebuild_path_pairs,
                              neighbor_summary, neighbor_page, neighbor_map)
 from onair_distance import INDEX_SQL, analyze as analyze_distance, response as distance_response
+import onair_admin_history as admin_history
 from onair_positions import (MODES as POSITION_MODES, backup_before_migration,
                              migrate as migrate_positions, maintain as maintain_positions,
                              evaluate as evaluate_positions)
@@ -60,6 +61,8 @@ class Archive:
         self.saved = 0
         self.trace_revision = 0
         self._trace_locations = TracePositionCache()
+        self._admin_trace_locations = TracePositionCache()
+        self._admin_trace_lock = Lock()
         self.rf_neighbor_queue = Queue(maxsize=128)
         self.rf_neighbor_saved = 0
         self.rf_neighbor_dropped = 0
@@ -172,8 +175,7 @@ class Archive:
                         PRIMARY KEY(source,target)) WITHOUT ROWID''')
                     rebuild_path_pairs(db)
                     db.execute('PRAGMA user_version=11')
-                if db.execute('PRAGMA user_version').fetchone()[0] < 12:
-                    db.execute('''CREATE TABLE IF NOT EXISTS manual_nodes (
+                db.execute('''CREATE TABLE IF NOT EXISTS manual_nodes (
                         public_key TEXT PRIMARY KEY CHECK(length(public_key)=64
                             AND public_key NOT GLOB '*[^0-9a-f]*'),
                         name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 128),
@@ -182,6 +184,7 @@ class Archive:
                         source TEXT NOT NULL CHECK(length(trim(source)) BETWEEN 1 AND 512),
                         created_at REAL NOT NULL, updated_at REAL NOT NULL,
                         CHECK(latitude != 0 OR longitude != 0))''')
+                if db.execute('PRAGMA user_version').fetchone()[0] < 12:
                     db.execute('PRAGMA user_version=12')
                 if db.execute('PRAGMA user_version').fetchone()[0] < 13:
                     # One historical index build; no duplicated event archive.
@@ -226,7 +229,9 @@ class Archive:
                     trace_history.migrate(db)
                 if db.execute('PRAGMA user_version').fetchone()[0] < 19:
                     migrate_repeater_admin(db)
+                admin_history.migrate(db)
             self._trace_backfill = trace_history.status(db)
+            self._trace_repeater_index_ready = admin_history.index_ready(db)
             self._load_names(db)
             self._radio_profiles = current_radio_profiles(db)
             self._radio_status = list(self._radio_profiles.values())
@@ -242,7 +247,13 @@ class Archive:
 
     def repeater_policy(self):
         with self.connect() as db:
+            db.execute('BEGIN')
             return RepeaterPolicy(db)
+
+    def review_repeater(self, db, key, settings):
+        from onair_admin_repeaters import preview
+        with self._admin_trace_lock:
+            return preview(db, key, settings, position_cache=self._admin_trace_locations)
 
     def archive_stats(self):
         with self._stats_lock:
@@ -354,7 +365,7 @@ class Archive:
             with self._distance_lock, self.connect() as db:
                 db.execute('BEGIN')
                 policy = RepeaterPolicy(db)
-                key = (start, end, first, last, hops, policy.signature)
+                key = (start, end, first, last, hops, policy.historical_key)
                 cache = getattr(self, '_trace_groups', None)
                 if cache is None:
                     cache = self._trace_groups = OrderedDict()
@@ -685,7 +696,7 @@ class Archive:
         with self._distance_lock, self.connect() as db:
             db.execute('BEGIN')
             policy = RepeaterPolicy(db)
-            key = (start, end, minimum, pair, self.position_mode, self.position_failure, policy.signature)
+            key = (start, end, minimum, pair, self.position_mode, self.position_failure, policy.historical_key)
             cached = self._distance_cache.get(key)
             if cached is None or time.monotonic() >= cached[0]:
                 mode = 'legacy' if self.position_failure else self.position_mode
@@ -893,6 +904,13 @@ class Archive:
                                          count, ' (fertig)' if done else '')
                     except (sqlite3.Error, ValueError, TypeError):
                         logging.exception('TRACE-Backfill unterbrochen, neuer Versuch in 10 Sekunden')
+                        retry_backfill = time.monotonic() + 10
+                elif (not self.stopping.is_set() and self.queue.empty()
+                      and not self._trace_repeater_index_ready and time.monotonic() >= retry_backfill):
+                    try:
+                        self._trace_repeater_index_ready = admin_history.backfill_batch(db)
+                    except (sqlite3.Error, ValueError, TypeError):
+                        logging.exception('TRACE-Repeater-Index unterbrochen, neuer Versuch in 10 Sekunden')
                         retry_backfill = time.monotonic() + 10
 
     def close(self):

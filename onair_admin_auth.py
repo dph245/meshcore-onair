@@ -92,6 +92,7 @@ class Session:
     csrf: str
     created: float
     last_seen: float
+    administrator: str = 'local-admin'
 
 
 class AdminAuth:

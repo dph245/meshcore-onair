@@ -40,10 +40,13 @@ def migrate(db):
 class RepeaterPolicy:
     """A snapshot of public read rules from the caller's SQLite transaction."""
 
-    def __init__(self, db=None):
+    def __init__(self, db=None, *, rows=()):
         self.signature = tuple(tuple(row) for row in db.execute('''SELECT
             public_key,ignored,latitude,longitude,valid_from,approximate
-            FROM repeater_admin WHERE ignored=1 OR latitude IS NOT NULL ORDER BY public_key''')) if db else ()
+            FROM repeater_admin WHERE ignored=1 OR latitude IS NOT NULL ORDER BY public_key''')) if db else tuple(rows)
+        self.revision = None
+        if db and db.execute("SELECT 1 FROM sqlite_schema WHERE name='repeater_admin_state'").fetchone():
+            self.revision = tuple(db.execute('SELECT epoch,public_revision FROM repeater_admin_state').fetchone())
         self._ignored = set()
         self._overrides = {}
         for key, ignored, latitude, longitude, valid_from, approximate in self.signature:
@@ -60,8 +63,25 @@ class RepeaterPolicy:
     def has_ignored(self):
         return bool(self._ignored)
 
+    @property
+    def historical_key(self):
+        return self.revision if self.revision is not None else self.signature
+
     def current_key(self, stamp):
-        return self.signature, tuple(key for key in self._overrides if self.override_at(key, stamp))
+        active_since = sum(key not in self._ignored and valid_from is not None and valid_from <= stamp
+                           for key, (_, _, valid_from, _) in self._overrides.items())
+        return self.historical_key, active_since
+
+    def ignored_trace_tokens(self):
+        return sorted({key[:size] for key in self._ignored for size in (2, 4, 8, 16, 64)})
+
+    def with_settings(self, public_key, settings):
+        rows = [row for row in self.signature if row[0] != public_key]
+        override = settings['override'] or {}
+        if settings['ignored'] or override:
+            rows.append((public_key, settings['ignored'], override.get('latitude'), override.get('longitude'),
+                         override.get('valid_from'), override.get('approximate', False)))
+        return RepeaterPolicy(rows=sorted(rows))
 
     def has_ignored_prefix(self, token):
         """Identify sensitive unresolved tokens without changing identity resolution."""

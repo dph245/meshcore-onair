@@ -25,6 +25,10 @@
   max-width: min(680px, calc(100vw - 24px)); width: 100%; max-height: calc(100vh - 24px); padding: 18px; }
 .admin dialog::backdrop { background: #0009; }
 .admin [data-error=true] { color: var(--warning); }
+.admin #admin-audit { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.admin #admin-audit-items { padding-inline-start: 20px; }
+.admin #admin-audit-items li { border-bottom: 1px solid var(--border); padding-block: 8px; }
+.admin #admin-audit-items dl { margin: 8px 0 0; }
 @media (max-width: 900px) {
   .admin-workspace { grid-template-columns: minmax(0, 1fr); }
   .admin-detail { border-inline-start: 0; }

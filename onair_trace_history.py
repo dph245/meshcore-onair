@@ -269,6 +269,15 @@ def locate(node, locations, stamp, policy):
     return policy.position_at(node['public_key'], stamp, lambda: timeline.at(stamp))
 
 
+def route_tokens(route, width):
+    return [route[offset:offset + width] for offset in range(0, len(route), width)]
+
+
+def measurement_visible(policy, tokens, observers=()):
+    return (policy.visible_route(token.hex() for token in tokens)
+            and not any(policy.is_ignored(observer) for observer in observers))
+
+
 def _sample_query(start, end, pair=None, blocked='[]'):
     where = 'event_at>=? AND event_at<?'
     args = [start, end]
@@ -292,7 +301,7 @@ def _samples(db, where, args):
         yield ident, hop, source, target, snr, stamp, profile, quality, groups[ident]
 
 
-def _visible_link(identities, locations, source, target, stamp, policy):
+def visible_link(identities, locations, source, target, stamp, policy):
     a, b = identities.resolve(source), identities.resolve(target)
     if a['state'] != 'resolved' or b['state'] != 'resolved':
         return None, None, a['state'] if a['state'] != 'resolved' else b['state']
@@ -308,9 +317,15 @@ def _visible_link(identities, locations, source, target, stamp, policy):
 def _blocked_measurements(db, start, end, policy):
     if not policy.has_ignored:
         return '[]'
+    if policy.revision and db.execute('SELECT done FROM trace_repeater_backfill').fetchone()[0]:
+        blocked = db.execute('''SELECT DISTINCT r.measurement_id FROM trace_repeater_ref r
+            JOIN trace_measurement m ON m.id=r.measurement_id
+            WHERE r.token IN (SELECT value FROM json_each(?)) AND m.first_at<? AND m.last_at>=?
+            ORDER BY r.measurement_id''', (json.dumps(policy.ignored_trace_tokens()), end, start))
+        return json.dumps([row[0] for row in blocked])
     blocked = [ident for ident, route, size, private_observer in db.execute('''SELECT m.id,m.route,m.hash_bytes,
         EXISTS (SELECT 1 FROM trace_observation o
-            JOIN repeater_admin a ON a.public_key=o.observer_id AND a.ignored=1
+            JOIN repeater_admin a ON a.public_key=lower(o.observer_id) AND a.ignored=1
             WHERE o.measurement_id=m.id)
         FROM trace_measurement m WHERE m.first_at<? AND m.last_at>=?''', (end, start))
         if private_observer or not policy.route_bytes_visible(route, size)]
@@ -374,7 +389,7 @@ def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, posit
         if spreading is not None:
             sfs.add(spreading)
         selected = sf == 'all' or sf == ('unknown' if spreading is None else str(spreading))
-        endpoints, points, reason = _visible_link(identities, locations, left, right, stamp, policy)
+        endpoints, points, reason = visible_link(identities, locations, left, right, stamp, policy)
         if selected and not pair:
             selected_ids.add(ident)
             if reason:
@@ -470,12 +485,12 @@ def measurement(db, ident, *, position_cache=None):
         return None
     wire, size, route, snrs, first, last = row
     policy = registered_policy(db)
-    if not policy.route_bytes_visible(route, size):
+    tokens = route_tokens(route, size)
+    if not measurement_visible(policy, tokens):
         return None
     payload_at = 6 if wire[0] == 3 else 2
     payload = wire[payload_at:]
     identities = Identities(db)
-    tokens = [route[offset:offset + size] for offset in range(0, len(route), size)]
     nodes = [identities.resolve(token) for token in tokens]
     locations = load_locations(db, nodes, position_cache)
     observations = _observations(db, 'SELECT ? AS measurement_id', (ident,))[ident]

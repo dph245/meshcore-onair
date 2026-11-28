@@ -256,10 +256,113 @@ Die Quelle war im Lesemodus geöffnet. Bei fehlendem ADVERT-Empfangspfad
 nutzt der Admin-Abruf den vorhandenen Index für den vollständigen
 ADVERT-Key.
 
+## Sprint 4 · TRACE-Vorschau, Audit und Cache-Revisionen
+
+Die Migration vervollständigt Schema 19 additiv. Sie legt
+`trace_repeater_ref`, den dauerhaft gespeicherten Backfill-Stand,
+`repeater_admin_audit` und den Zustand für öffentliche Revisionen an.
+Beim Start werden nur die oberen IDs der bestehenden TRACE-Projektion
+ermittelt. Der normale Archivschreiber arbeitet Altzeilen bei leerer
+Empfangsqueue auf. Eine Transaktion verarbeitet jeweils bis zu 100
+korrelierte Messungen und bis zu 100 Empfangsbeobachtungen.
+Die beiden Cursor werden zusammen mit den neuen Indexeinträgen
+gespeichert. Neue TRACE-Empfänge ergänzen den Index in der
+Ingestion-Transaktion. Der Schlüssel aus Token und Messungs-ID
+verhindert Mehrfachzählungen, auch bei mehrfachen Vorkommen eines
+Hops oder mehreren Beobachtungen derselben Messung.
+
+### Vorschau und Speicherung
+
+- Die Vorschau sucht Kandidaten über die vier TRACE-Präfixbreiten
+  und den vollständigen Observer-Key. Grundlage sind die gesamte
+  projizierte Route und die Beobachtungen. Dadurch zählen auch
+  Routen-Hops, für die der Empfang keinen SNR-Wert enthält.
+- Vorher und nachher gelten dieselbe Sichtbarkeitsregel, dieselben
+  Präfixkollisionen und dieselbe Positionsauflösung wie in den öffentlichen
+  TRACE-Ansichten. Die Zahl betroffener Messungen umfasst Änderungen
+  an Sichtbarkeit, Standortangaben in den Details oder Link-Geometrie.
+  Gerichtete Samples werden separat gezählt. Eine geänderte Kennzeichnung
+  als ungefähr kann sich auf die Messungsdetails auswirken, während
+  die numerische Geometrie gleich bleibt.
+- Die Bestätigung bindet die Änderung an den geprüften Zustand der
+  betroffenen Messungen und an die Zeilenrevision. Beim Speichern
+  berechnet OnAir die Vorschau in einer separaten Lesetransaktion
+  erneut. Eine kurze Schreibtransaktion prüft die Datengrundlage
+  ein letztes Mal und speichert dann. Ändert sich der Datenstand im
+  Übergang zur Schreibtransaktion, wird der Vergleich begrenzt
+  wiederholt. Eine geänderte Auswirkung oder Repeater-Revision
+  verlangt eine neue Vorschau. Die Repeater- und TRACE-Leseregeln nutzen
+  für die betroffenen Positionen die vorhandenen ADVERT-Indizes.
+- Während des initialen TRACE- oder Referenz-Backfills ist eine
+  vollständige Vorschau für Ignore und Standortänderungen vorübergehend
+  gesperrt. Öffentliche TRACE-Aggregate bleiben über die bisherige
+  Auswertung der Projektion verfügbar. Notizen können schon während
+  des Backfills geprüft und gespeichert werden.
+
+Das Änderungsprotokoll pro Repeater zeigt den vollständigen Public Key,
+den serverseitig ermittelten Administrator, die Aktionen, die UTC-Zeit
+und beide Zustände einschließlich Revision. Das lokale Administratorkonto
+erscheint als `local-admin`. Änderung und Audit-Eintrag gehören zur selben
+SQLite-Transaktion. Die geschützte Detailansicht lädt die Einträge
+seitenweise. Der Auditbestand beginnt mit den Änderungen dieses Sprints.
+
+### Öffentliche Cache-Revisionen
+
+Die Datenbank hält eine stabile Archivkennung und eine öffentliche
+Revisionsnummer. Ignore und Standortänderungen erhöhen die Revision
+in derselben Transaktion. Notizänderungen erhöhen ausschließlich die
+Repeater-Revision für konkurrierende Bearbeitung und erzeugen einen
+Audit-Eintrag.
+
+Gruppierte historische TRACE-Abfragen und die Distanzanalyse verwenden
+die öffentliche Revision zusätzlich zu ihren Abfrageparametern.
+Nachbarschafts- und Prefix-Explorer-Caches prüfen für zeitaktuelle
+Ausgaben außerdem, welche geplanten Overrides bereits wirksam sind.
+Der Positionscache hält die zugrundeliegenden ADVERT-Belege. Der
+administrative Standort wird darauf bei jeder Auflösung zur passenden
+Ereigniszeit angewendet. Die Admin-Vorschau verwendet dafür einen
+eigenen begrenzten Cache, damit sie öffentliche TRACE-Abrufe nicht sperrt.
+
+Nach dem Commit veröffentlicht der WebSocket die neue Revision. Im
+Leerlauf prüft der bestehende 250-ms-Zyklus auch wartende Gültigkeitsbeginne.
+Eine geöffnete Ansicht verwirft alte Daten durch ein einmaliges Neuladen und
+öffnet danach denselben Tab. Frühere Treffer, Auswahlen und laufendes
+Replay werden dabei verworfen. Die Datenschutz-Restgrenzen aus Sprint 2
+gelten weiter.
+
+### Abnahme und Laufzeit
+
+290 Python-Tests, 19 Deno-Skripte und drei Chromium-Regressionsläufe
+bestanden. Sie prüfen unter anderem den wiederaufnehmbaren Backfill,
+Dubletten und Hops ohne SNR, Änderungen zwischen Vorschau und Commit,
+atomaren Audit-Rollback, Notizen ohne öffentliche Invalidierung und
+den automatischen Kartenwechsel bei einem späteren Gültigkeitsbeginn.
+
+Für die Messung wurde das lokale Archiv bis Paket-ID 2.746.660 im
+Lesemodus geöffnet. Eine temporäre SQLite-Datei auf dem Arbeitsdateisystem
+enthielt die echte TRACE-Projektion mit 3.624 Messungen, die zugehörigen
+Knotentabellen und 246.182 ADVERT-Zeilen. Je Vorgang wurden eine kalte und
+zwölf warme Vorschauen gemessen. Der Beispiel-Repeater hatte die meisten
+potenziellen TRACE-Treffer nach Präfix. SQLite nutzte den Primärschlüssel
+des Referenzindex für die Kandidaten und `packets_kind_id` für die jüngste
+ADVERT-ID. Der Benchmark lief ohne konkurrierende Schreiber.
+
+| Änderung | Kalte Vorschau | Warme Vorschau, Median | Erneute Prüfung beim Speichern, Median | Schreibtransaktion mit Commit, Median |
+| --- | ---: | ---: | ---: | ---: |
+| Ignore | 265,46 ms | 49,05 ms | 46,60 ms | 1,85 ms |
+| Standortüberschreibung | 113,92 ms | 42,49 ms | 42,24 ms | 1,57 ms |
+| Notiz | 0,04 ms | 0,02 ms | 0,02 ms | 1,62 ms |
+
+Die Ignore-Vorschau zählte im Beispiel 2.612 betroffene Messungen, die
+Standortüberschreibung 257 Messungen und 149 gerichtete Samples mit
+geänderter Geometrie. Die 108 Backfill-Transaktionen erzeugten 13.422
+Referenzen bei 1,87 ms im Median und 8,91 ms im Maximum pro Transaktion.
+Zusammen beanspruchten sie 223,58 ms SQLite-Laufzeit und rund 1,17 MiB
+zusätzlichen Speicher. Die Verteilung auf Leerlaufzyklen verlängert die
+Wandzeit. Bei wartenden MQTT-Paketen hat deren Verarbeitung Vorrang.
+
 ## Weitere Sprints
 
-Sprint 4 ergänzt die historische Auswirkungsvorschau, das Auditprotokoll
-und die gezielte Cache-Invalidierung über die administrativen Schreibpfade.
 Sprint 5 umfasst die abschließende Datenschutz- und Performance-Abnahme
 einschließlich der in Sprint 2 dokumentierten Restgrenzen sowie die
 Deployment-Vorbereitung.

@@ -455,10 +455,14 @@ function connect() {
   stream.onmessage = event => {
     if (desynced || socket !== stream) return;
     const data = JSON.parse(event.data);
-    const revision = data.status?.public_view_revision;
+    const revision = data.status?.public_policy_revision ?? data.status?.public_view_revision;
     if (revision !== undefined) {
       if (publicViewRevision !== undefined && revision !== publicViewRevision) {
         desynced = true;
+        try {
+          const activeTab = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
+          if (activeTab) sessionStorage.setItem('onair-reload-tab', activeTab.id);
+        } catch { /* A fresh view is available even if session storage is blocked. */ }
         window.location.reload();
         return;
       }
@@ -827,3 +831,10 @@ async function loadChannelMessages(more = false) {
 channelsForm.onsubmit = event => { event.preventDefault(); loadChannelMessages(); };
 channelsSelect.onchange = () => loadChannelMessages();
 channelsMore.onclick = () => loadChannelMessages(true);
+
+try {
+  const restoredTab = sessionStorage.getItem('onair-reload-tab');
+  sessionStorage.removeItem('onair-reload-tab');
+  const tab = tabs.find(item => item.id === restoredTab);
+  if (tab && tab.id !== 'tab-live') selectTab(tab);
+} catch { /* The Live tab remains the default. */ }

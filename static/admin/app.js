@@ -55,8 +55,10 @@
   const editStatus = 'admin-edit-status';
   const confirmationStatus = 'admin-confirmation-status';
   const listStatus = 'admin-list-status';
+  const auditPanel = el('admin-audit');
   let filter = '', cursor = null, selection = null, dirty = false, pending = null, saving = false;
   let listRequest, detailsRequest;
+  let auditRequest, auditCursor = null, auditLoaded = false;
 
   const formatTime = value => value == null ? '—' : new Date(value * 1000).toLocaleString('de-DE', {
     timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'medium',
@@ -144,6 +146,13 @@
     el('admin-note').value = note;
     toggleOverride();
     detail.hidden = false;
+    auditRequest?.abort();
+    auditLoaded = false;
+    auditCursor = null;
+    el('admin-audit-items').replaceChildren();
+    el('admin-audit-status').textContent = '';
+    el('admin-audit-more').hidden = true;
+    if (auditPanel.open) loadAudit();
     if (focus) el('admin-detail-title').focus();
   }
 
@@ -176,9 +185,57 @@
     if (changed.includes('override')) row('Standortüberschreibung', overrideText(before.override), overrideText(after.override));
     if (changed.includes('note')) row('Interne Notiz', before.note || '—', after.note || '—');
     row('Aktuell wirksamer Standort', effectiveText(result.before_effective), effectiveText(result.after_effective));
+    const impact = result.impact;
+    el('admin-impact').hidden = !impact;
+    if (impact) {
+      const measurementLabel = impact.measurements === 1 ? 'betroffene Messung' : 'betroffene Messungen';
+      el('admin-impacted-measurements').textContent =
+        `${impact.measurements} ${measurementLabel} · ${impact.measurements_shown} neu sichtbar · ${impact.measurements_hidden} ausgeblendet`;
+      el('admin-impacted-samples').textContent =
+        `Gerichtete Samples · ${impact.samples_mapped} neu kartierbar · ${impact.samples_unmapped} entfallen · ${impact.samples_moved} mit geänderter Geometrie`;
+    }
     el('admin-confirmation-name').textContent = `${selection.name || 'Repeater ohne Namen'} · ${key}`;
   }
 
+  async function loadAudit() {
+    if (!selection) return;
+    auditRequest?.abort();
+    const controller = auditRequest = new AbortController();
+    const more = el('admin-audit-more');
+    more.disabled = true;
+    status('admin-audit-status', 'Änderungsprotokoll wird geladen …');
+    try {
+      const query = auditCursor ? `?before=${auditCursor}` : '';
+      const result = await api(`/repeaters/${selection.public_key}/audit${query}`, {signal: controller.signal});
+      if (controller.signal.aborted) return;
+      const labels = {ignore: 'Ausgeblendet', release: 'Freigegeben', set_override: 'Standort festgelegt',
+        clear_override: 'Standortüberschreibung entfernt', edit_note: 'Notiz geändert'};
+      for (const entry of result.items) {
+        const item = make('li');
+        item.append(make('strong', entry.actions.map(action => labels[action] || action).join(' · ')),
+          make('div', `${formatTime(Date.parse(entry.changed_at) / 1000)} · ${entry.administrator}`),
+          make('code', entry.public_key));
+        const states = make('dl');
+        for (const [label, value] of [['Vorher', entry.before], ['Nachher', entry.after]]) {
+          states.append(make('dt', label),
+            make('dd', `${visibility(value.ignored)} · Revision ${value.revision}\n${overrideText(value.override)}\nNotiz: ${value.note || '—'}`));
+        }
+        item.append(states);
+        el('admin-audit-items').append(item);
+      }
+      auditLoaded = true;
+      auditCursor = result.next_before;
+      more.hidden = !auditCursor;
+      status('admin-audit-status', el('admin-audit-items').children.length ? '' : 'Noch keine Änderungen protokolliert.');
+    } catch (error) {
+      if (!controller.signal.aborted) status('admin-audit-status', error.message, true);
+    } finally {
+      if (!controller.signal.aborted) more.disabled = false;
+    }
+  }
+
+  auditPanel.addEventListener('toggle', () => { if (auditPanel.open && !auditLoaded) loadAudit(); });
+  el('admin-audit-more').addEventListener('click', loadAudit);
   search.addEventListener('submit', event => {
     event.preventDefault();
     filter = el('admin-query').value.trim();
@@ -219,7 +276,7 @@
         status(editStatus, 'Keine Änderungen.');
         return;
       }
-      pending = {key, body: {...proposal, confirmation: result.confirmation}};
+      pending = {key, body: {...proposal, confirmation: result.confirmation, preview_context: result.preview_context}};
       setChanges(result, key);
       status(editStatus, '');
       status(confirmationStatus, '');
