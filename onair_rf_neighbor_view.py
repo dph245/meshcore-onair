@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 import time
+from onair_repeater_policy import registered_policy
 
 
 @contextmanager
@@ -34,10 +35,13 @@ def _names(db, keys):
 
 def observers(path, limit=500):
     with snapshot(path) as db:
+        policy = registered_policy(db)
+        db.create_function('onair_ignored', 1, policy.is_ignored, deterministic=True)
         rows = db.execute('''SELECT g.observer_key,g.reports,r.origin,r.reported_at,
                 r.message_id,m.received_at
             FROM (SELECT observer_key,COUNT(*) AS reports FROM rf_neighbor_reports
-                  GROUP BY observer_key ORDER BY observer_key LIMIT ?) g
+                  GROUP BY observer_key HAVING NOT onair_ignored(observer_key)
+                  ORDER BY observer_key LIMIT ?) g
             JOIN rf_neighbor_reports r ON r.message_id=(
                 SELECT message_id FROM rf_neighbor_reports recent
                 WHERE recent.observer_key=g.observer_key
@@ -54,6 +58,9 @@ def observers(path, limit=500):
 def history(path, observer, before=None, limit=20):
     observer = observer.lower()
     with snapshot(path) as db:
+        policy = registered_policy(db)
+        if policy.is_ignored(observer):
+            return None
         where, params = 'r.observer_key=?', [observer]
         if before is not None:
             cursor = db.execute('''SELECT reported_at FROM rf_neighbor_reports
@@ -73,11 +80,17 @@ def history(path, observer, before=None, limit=20):
             WHERE {where} ORDER BY r.reported_at DESC,r.message_id DESC LIMIT ?''',
                           params + [limit + 1]).fetchall()
         items = [dict(row) for row in rows[:limit]]
+        for item in items:
+            if _has_private_entries(db, item['message_id'], policy):
+                item.update(total_neighbors=None, queried_neighbors=None)
         return dict(items=items, next_before=items[-1]['message_id'] if len(rows) > limit else None)
 
 
 def detail(path, observer, message_id):
     with snapshot(path) as db:
+        policy = registered_policy(db)
+        if policy.is_ignored(observer):
+            return None
         row = db.execute('''SELECT r.*,m.received_at,m.retain,m.dup,m.qos
             FROM rf_neighbor_reports r JOIN rf_neighbor_messages m ON m.id=r.message_id
             WHERE r.observer_key=? AND r.message_id=?''', (observer.lower(), message_id)).fetchone()
@@ -86,12 +99,24 @@ def detail(path, observer, message_id):
         report = dict(row)
         # Firmware snapshots are small; keep responses bounded even for imported
         # oversized data. This display bound is distinct from firmware truncated.
+        db.create_function('onair_ignored', 1, policy.is_ignored, deterministic=True)
         rows = db.execute('''SELECT position,pubkey,snr,heard_secs_ago,heard_at,scopes,status
-            FROM rf_neighbor_entries WHERE message_id=? ORDER BY position LIMIT 1001''',
+            FROM rf_neighbor_entries WHERE message_id=? AND NOT onair_ignored(pubkey)
+            ORDER BY position LIMIT 1001''',
                           (message_id,)).fetchall()
         entries = [dict(e) for e in rows[:1000]]
         names = _names(db, [report['observer_key']] + [e['pubkey'] for e in entries])
         report['name'] = names.get(report['observer_key']) or report['origin'] or None
         for entry in entries:
             entry['name'] = names.get(entry['pubkey'])
+        if _has_private_entries(db, message_id, policy):
+            report.update(total_neighbors=None, queried_neighbors=None)
+            for position, entry in enumerate(entries):
+                entry['position'] = position
         return dict(report=report, entries=entries, entries_more=len(rows) > 1000)
+
+
+def _has_private_entries(db, message_id, policy):
+    return policy.has_ignored and db.execute('''SELECT 1 FROM rf_neighbor_entries e
+        JOIN repeater_admin a ON e.pubkey=a.public_key AND a.ignored=1
+        WHERE e.message_id=? LIMIT 1''', (message_id,)).fetchone() is not None

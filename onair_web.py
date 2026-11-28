@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections import OrderedDict, deque
 from datetime import datetime
+from dataclasses import replace
 from threading import Lock
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -20,10 +21,12 @@ from onair_archive import Archive
 from onair_replay import ReplayLimitError
 from onair_distance import AnalysisLimitError, MAX_PAIR_RECEPTIONS
 from onair_positions import PositionUnavailable
+from onair_repeater_policy import RepeaterPolicy
 import onair_trace_history as trace_history
 from onair_neighbors import MAX_LINK_DISTANCE_KM
 from onair_routes import route_nodes, plan_routes
 from fastapi.responses import JSONResponse, Response
+from starlette.datastructures import MutableHeaders
 from onair_assets import VersionedStaticFiles, index_response
 import onair_rf_neighbor_view as rf_neighbor_view
 
@@ -60,8 +63,9 @@ class PacketStore:
         self.received = 0
         self.raw_packets = deque(maxlen=MAX_RAW_PACKETS)
 
-    def add(self, packet):
-        item = packet.to_dict()
+    def add(self, packet, item=None):
+        if item is None:
+            item = packet.to_dict()
         self.raw_packets.append(packet.raw_text)
         key = packet.group_id
         group = self.groups.get(key)
@@ -107,6 +111,10 @@ class Dashboard:
         self.listeners = {}  # Queue -> whether the client requested reception deltas
         self.sequence = 0
         self._websocket_snapshot = None
+        self._policy_lock = asyncio.Lock()
+        self.public_policy = RepeaterPolicy()
+        self._policy_key = self.public_policy.current_key(time.time())
+        self.public_revision = 0
         self.dropped = 0
         self.connected = False
         self.noise_floor = None
@@ -174,16 +182,54 @@ class Dashboard:
             if self._activity_snapshot is None:
                 self._activity_snapshot = self.observer_activity.copy()
             activity = self._activity_snapshot
+        radio = self.archive.observer_radio_status() if self.archive else ()
+        noise_floor = self.noise_floor
+        if self.public_policy is None:
+            history, observers, radio, activity = [], [], (), {}
+            noise_floor = None
+        elif self.public_policy.has_ignored:
+            allowed = lambda sample: not self.public_policy.is_ignored(sample.get('origin_id'))
+            history = list(filter(allowed, history))
+            observers = list(filter(allowed, observers))
+            radio = tuple(filter(allowed, radio))
+            activity = {key: entry for key, entry in activity.items() if not self.public_policy.is_ignored(key)}
+            if not observers:
+                noise_floor = None
         return {"connected": self.connected, "received": self.store.received,
                 "archive": self.archive_status() if hasattr(self, 'archive_status') else None,
-                "noise_floor": self.noise_floor,
+                "noise_floor": noise_floor,
                 "noise_history": history,
                 "noise_observers": observers,
-                "radio_observers": self.archive.observer_radio_status() if self.archive else (),
+                "radio_observers": radio,
                 "trace_revision": getattr(self.archive, 'trace_revision', 0),
+                "public_view_revision": self.public_revision,
                 "observer_activity": activity,
                 "dropped": self.dropped, "max_groups": MAX_GROUPS,
                 "max_receptions": MAX_RECEPTIONS}
+
+    async def refresh_policy(self):
+        read = getattr(self.archive, 'repeater_policy', None)
+        if read is None:
+            return
+        async with self._policy_lock:
+            try:
+                policy = await asyncio.to_thread(read)
+            except sqlite3.Error:
+                policy = None
+            key = policy.current_key(time.time()) if policy is not None else None
+            if key == self._policy_key:
+                return
+            self.public_policy, self._policy_key = policy, key
+            self.public_revision += 1
+            self.store = PacketStore()
+            self.sequence += 1
+            self._websocket_snapshot = None
+            if self.listeners:
+                snapshot = self.snapshot_payload(self.status())
+                for queue in self.listeners:
+                    while not queue.empty():
+                        queue.get_nowait()
+                    queue.put_nowait(snapshot)
 
     def snapshot_payload(self, status):
         # Status includes the store's monotonically increasing reception count.
@@ -211,7 +257,7 @@ class Dashboard:
         if previous_status is not None:
             if status.get('trace_revision') == previous_status.get('trace_revision'):
                 update_status.pop('trace_revision', None)
-            if status["radio_observers"] is previous_status["radio_observers"]:
+            if status["radio_observers"] == previous_status["radio_observers"]:
                 update_status.pop("radio_observers")
             previous_activity = previous_status["observer_activity"]
             activity = status["observer_activity"]
@@ -245,13 +291,28 @@ class Dashboard:
     async def pump(self):
         previous_status = None
         while True:
+            await self.refresh_policy()
             receptions, changed, evictions, raw_packets = [], {}, {}, []
             for _ in range(200):
                 try:
                     packet = self.incoming.get_nowait()
                 except Empty:
                     break
-                group, evicted = self.store.add(packet)
+                if self.public_policy is None:
+                    continue
+                item = None
+                if self.public_policy.signature:
+                    item = self.public_policy.public_packet(packet.to_dict())
+                    if item is None:
+                        continue
+                    if self.public_policy.has_ignored:
+                        group = self.store.groups.get(packet.group_id)
+                        packet = replace(packet, repeat_count=group['count'] + 1 if group else 1,
+                                         first_number=group['receptions'][0]['first_number'] if group else packet.number)
+                        item.update(repeat_count=packet.repeat_count, first_number=packet.first_number)
+                    if item['raw_hex'] is None:
+                        packet = replace(packet, raw_hex=None, decoded=item['decoded'])
+                group, evicted = self.store.add(packet, item)
                 receptions.append(group["latest"])
                 raw_packets.append(self.store.raw_packets[-1])
                 changed[group["id"]] = group
@@ -318,7 +379,27 @@ async def lifespan(app):
                 onair_mqtt.learned_alias = None
 
 
+class PublicApiCache:
+    """Unversioned API results must be fetched again after a visibility change."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or not scope['path'].startswith('/api/'):
+            await self.app(scope, receive, send)
+            return
+
+        async def uncached(message):
+            if message['type'] == 'http.response.start':
+                MutableHeaders(scope=message).setdefault('Cache-Control', 'no-store')
+            await send(message)
+
+        await self.app(scope, receive, uncached)
+
+
 app = FastAPI(title="MeshCore OnAir", lifespan=lifespan)
+app.add_middleware(PublicApiCache)
 app.mount("/static", VersionedStaticFiles(directory=STATIC), name="static")
 
 
@@ -331,7 +412,10 @@ def index():
 def search_archive(q: str = Query('', max_length=200), kind: str = '', channel: str = '',
                    observer_hash: str = '', since: float | None = None, until: float | None = None,
                    before: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=100)):
-    return app.state.archive.search(q, kind, channel, observer_hash, since, until, before, limit)
+    try:
+        return app.state.archive.search(q, kind, channel, observer_hash, since, until, before, limit)
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, 'Archiv momentan nicht verfügbar. Bitte Suche eingrenzen.') from exc
 
 
 @app.get('/api/archive/stats')
@@ -604,6 +688,7 @@ def routing_plan(start: str = Query(..., min_length=1, max_length=200),
 async def websocket(websocket: WebSocket):
     await websocket.accept()
     dashboard = websocket.app.state.dashboard
+    await dashboard.refresh_policy()
     queue = asyncio.Queue(maxsize=8)
     queue.put_nowait(dashboard.snapshot_payload(dashboard.status()))
     dashboard.listeners[queue] = websocket.query_params.get("stream") == "delta"

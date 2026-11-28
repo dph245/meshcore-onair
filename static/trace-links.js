@@ -145,6 +145,9 @@ window.TraceLinks = (() => {
     const row = text('div', '');
     row.append(...readings);
     box.append(row);
+    if (!compact && link.positions.some(point => point.approximate)) {
+      box.append(text('div', 'Mit ungefährer Position'));
+    }
     return box;
   }
 
@@ -434,7 +437,8 @@ window.TraceLinks = (() => {
               `${measurement.prefix_bytes} Byte · ${measurement.complete ? 'Vollständig' : 'Teilweise mitgehört'} · ${measurement.hops.map(hop => {
                 const snr = hop.snr == null ? 'SNR fehlt' : traceMapSnrText(hop.snr);
                 const source = traceLocationIssues[hop.from_location_issue];
-                const issues = [snr, traceLocationIssues[hop.location_issue || hop.state],
+                const issues = [snr, hop.position?.approximate && 'ungefähre Position',
+                  traceLocationIssues[hop.location_issue || hop.state],
                   source && `sendender Hop: ${source}`].filter(Boolean);
                 return `${hop.name || hop.hash} (${issues.join(', ')})`;
               }).join(' → ')}`));
@@ -511,8 +515,8 @@ window.TraceLinks = (() => {
     const status = el('status');
     status.dataset.state = backfill.done ? (count ? 'ready' : 'empty') : 'backfill';
     const linkCount = count ? `${count} Linkstrecke${count === 1 ? '' : 'n'}` : 'Keine Linkstrecken im Filter';
-    status.textContent = linkCount +
-      (backfill.done ? '' : ` · Archivaufarbeitung läuft · ${backfill.scanned} TRACE-Empfänge gelesen`);
+    status.textContent = linkCount + (backfill.done ? '' : ' · Archivaufarbeitung läuft') +
+      (!backfill.done && backfill.scanned != null ? ` · ${backfill.scanned} TRACE-Empfänge gelesen` : '');
     el('legend').hidden = !count;
   }
 

@@ -139,15 +139,22 @@ class TraceMapTests(unittest.TestCase):
         self.assertTrue(bounded['truncated'])
 
     def test_group_snapshot_cache_reuses_correlation(self):
+        from contextlib import closing
+        from pathlib import Path
+        import tempfile
         import threading
         from unittest.mock import patch
         from onair_archive import Archive
-        from contextlib import nullcontext
+        from onair_repeater_policy import migrate as migrate_admin
         archive = Archive.__new__(Archive)
         archive._distance_lock = threading.Lock()
-        archive.connect = lambda: nullcontext(self.db)
+        archive.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'trace.db'
         for i in range(60):
             self.add(i, reception(tag=i))
+        self.db.commit()
+        with closing(sqlite3.connect(archive.path)) as db:
+            self.db.backup(db)
+            migrate_admin(db)
         with patch('onair_trace_map.grouped_snapshot', wraps=grouped_snapshot) as build:
             first = archive.trace_map(0, 100, 9223372036854775807, '', '', None, grouped=True)
             second = archive.trace_map(0, 100, first['before'], '', '', None, grouped=True)

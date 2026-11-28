@@ -318,13 +318,13 @@ function renderLiveGroup(group, filtered) {
       if (decoded.advert) {
         const a = decoded.advert;
         block.append(text('div', `Advert: ${a.name || 'Ohne Namen'} · ${a.node_type_name}`));
-        if (a.latitude != null) block.append(text('div', `Position: ${a.latitude.toFixed(6)}, ${a.longitude.toFixed(6)}`));
-        block.append(text('pre', `Public Key: ${a.public_key}\nAdvert-Zeit: ${new Date(a.timestamp * 1000).toISOString()} (Unix: ${a.timestamp})\nFlags: ${a.flags == null ? '—' : '0x' + a.flags.toString(16).padStart(2, '0')} · Feature 1: ${a.feature_1 ?? '—'} · Feature 2: ${a.feature_2 ?? '—'}\nSignatur (${a.signature_status}): ${a.signature}`));
+        if (a.latitude != null) block.append(text('div', `Position${a.approximate ? ' (ungefähr)' : ''}: ${a.latitude.toFixed(6)}, ${a.longitude.toFixed(6)}`));
+        block.append(text('pre', `Public Key: ${a.public_key}\nAdvert-Zeit: ${new Date(a.timestamp * 1000).toISOString()} (Unix: ${a.timestamp})\nFlags: ${a.flags == null ? '—' : '0x' + a.flags.toString(16).padStart(2, '0')} · Feature 1: ${a.feature_1 ?? '—'} · Feature 2: ${a.feature_2 ?? '—'}\nSignatur (${a.signature_status}): ${a.signature ?? 'ausgeblendet'}`));
       }
       if (decoded.advert_status) block.append(text('div', decoded.advert_status, 'muted'));
       const pathSize = decoded.payload_type === 9 ? 'SNR-Pfad: 1 Byte je Messwert' : `Hashgröße: ${decoded.hash_size} Byte`;
       block.append(text('div', `Transport-Code: ${decoded.transport_code || '—'} · ${pathSize} · Länge: ${measurement(reception.length, 'B')}`));
-      block.append(text('pre', `Raw: ${reception.raw_hex}\nPayload: ${decoded.payload_hex}\nHeader: 0x${decoded.header.toString(16).padStart(2, '0')} · Payload-Typ: ${decoded.payload_type} · Version: ${decoded.payload_ver} · Path-Length: 0x${decoded.path_len_raw.toString(16).padStart(2, '0')}\nHop-Hashes: ${decoded.hops.join(' → ') || '—'}\nLokal empfangen: ${reception.received_at}`));
+      block.append(text('pre', `Raw: ${reception.raw_hex ?? 'ausgeblendet'}\nPayload: ${decoded.payload_hex ?? 'ausgeblendet'}\nHeader: 0x${decoded.header.toString(16).padStart(2, '0')} · Payload-Typ: ${decoded.payload_type} · Version: ${decoded.payload_ver} · Path-Length: 0x${decoded.path_len_raw.toString(16).padStart(2, '0')}\nHop-Hashes: ${decoded.hops.join(' → ') || '—'}\nLokal empfangen: ${reception.received_at}`));
       cell.append(block);
     }
     detail.append(cell); fragment.append(detail);
@@ -446,6 +446,7 @@ function applyReceptionDelta({receptions, status, evictions}) {
   }
   return changedIds;
 }
+let publicViewRevision;
 function connect() {
   const stream = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?stream=delta`);
   socket = stream;
@@ -454,6 +455,15 @@ function connect() {
   stream.onmessage = event => {
     if (desynced || socket !== stream) return;
     const data = JSON.parse(event.data);
+    const revision = data.status?.public_view_revision;
+    if (revision !== undefined) {
+      if (publicViewRevision !== undefined && revision !== publicViewRevision) {
+        desynced = true;
+        window.location.reload();
+        return;
+      }
+      publicViewRevision = revision;
+    }
     let changedIds = null;
     if (data.type === 'snapshot') {
       sequence = data.seq ?? null;

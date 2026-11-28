@@ -12,6 +12,10 @@ const node = (public_key, node_type = 2) => ({public_key, node_type, latitude: 5
   longitude: 10, last_seen: t, first_seen: t, advert_time: 1, position_time: 1});
 const advert = key => ({direction: 'rx', received_at: new Date(now).toISOString(),
   decoded: {advert: {...node(key), timestamp: 2, signature_status: 'Gültig'}}});
+const restricted = new RepeaterMapVisibility();
+restricted.addKeys([A, B], [A.slice(0, 6)]);
+assert(restricted.keys.size === 2 && !restricted.keys.has(C), 'Privacy state needs no masked full key');
+assert(restricted.hidden(A) && !restricted.hidden(A, 2, 4), 'Preserve the existing short-prefix location rule');
 const policy = new RepeaterMapVisibility();
 policy.addKeys([A, A.toUpperCase(), 'aabbcc', 'invalid']);
 assert(!policy.hidden(A) && policy.keys.size === 1, 'Repeated identity, casing and short hop tokens never collide');

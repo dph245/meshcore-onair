@@ -80,7 +80,7 @@ def attach_observer_signals(items, rows):
                                    key=lambda s: ((s['origin'] or '').casefold(), s['origin_id'] or ''))
 
 
-def repeater_summary(rows, names, label):
+def repeater_summary(rows, names, label, policy=None):
     rows = list(rows)
     # Use the longest known identifiers, including observed hops without ADVERTs.
     # Keep raw counters separate in SQLite so later collisions can be split again.
@@ -95,6 +95,8 @@ def repeater_summary(rows, names, label):
         token = item.pop('token')
         match = unique_prefix(identities, token)
         identity = token if match is None else match
+        if policy and (policy.has_ignored_prefix(token) or policy.is_ignored(identity)):
+            continue
         item.update(id=identity, name=names.get(identity) or label(identity), tokens=[token])
         previous = result.get(identity)
         if previous:

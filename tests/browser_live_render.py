@@ -16,6 +16,29 @@ def check(page, expression):
     assert page.evaluate(expression), expression
 
 
+def policy_change_clears_public_buffer(browser):
+    page = browser.new_page()
+    route_page(page, [])
+    page.goto('http://onair.local/')
+
+    def snapshot(revision, raw):
+        page.evaluate('data => __sockets.at(-1).onmessage({data:JSON.stringify(data)})',
+                      dict(type='snapshot', seq=revision, groups=[], raw_packets=raw,
+                           status=dict(connected=True, public_view_revision=revision,
+                                       received=len(raw), noise_history=[])))
+
+    snapshot(0, ['Geschützte alte Rohdarstellung'])
+    page.locator('#tab-raw').click()
+    assert 'Geschützte alte Rohdarstellung' in page.locator('#raw-output').inner_text()
+    with page.expect_navigation(wait_until='load'):
+        snapshot(1, [])
+    page.locator('#tab-raw').click()
+    assert 'Geschützte alte Rohdarstellung' not in page.locator('#raw-output').inner_text()
+    snapshot(1, ['Öffentliche neue Rohdarstellung'])
+    assert 'Öffentliche neue Rohdarstellung' in page.locator('#raw-output').inner_text()
+    page.close()
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
@@ -323,6 +346,7 @@ def main():
         assert row.count() == 1 and 'Offline' not in row.inner_text()
         assert 'SF7 · CR 4/8 · veraltet' in row.inner_text()
         assert not errors, errors
+        policy_change_clears_public_buffer(browser)
         browser.close()
     print('Live rendering: packet rows, snapshots, deltas and responsive Observer header in both themes passed')
 

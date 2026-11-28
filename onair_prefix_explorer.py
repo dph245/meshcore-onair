@@ -9,6 +9,7 @@ from threading import Lock
 from onair_map_visibility import MapVisibility
 from onair_neighbors import distance_km
 from onair_prefixes import unique_prefix
+from onair_repeater_policy import registered_policy
 
 WOLFENBUETTEL = dict(latitude=52.164, longitude=10.540)
 KEY = re.compile(r'[0-9a-f]{64}')
@@ -20,14 +21,19 @@ class PrefixExplorer:
         self.lock = Lock()
         self.cached = None
         self.expires = 0
+        self.cache_policy = None
 
     def snapshot(self):
         with self.lock:
-            if self.cached is not None and time.monotonic() < self.expires:
-                return self.cached
             with self.connect() as db:
                 db.row_factory = sqlite3.Row
                 db.execute('BEGIN')
+                admin = registered_policy(db)
+                now = time.time()
+                cache_policy = admin.current_key(now)
+                if (self.cached is not None and time.monotonic() < self.expires
+                        and cache_policy == self.cache_policy):
+                    return self.cached
                 nodes = [dict(r) for r in db.execute('SELECT * FROM nodes ORDER BY last_seen,public_key')]
                 manual = [dict(r) for r in db.execute('SELECT * FROM manual_nodes')]
                 # SQL collapses case variants before resolving tokens. No packet JSON scans.
@@ -59,8 +65,10 @@ class PrefixExplorer:
                 seen = [v for v in (row['last_seen'], heard.get(key)) if v is not None]
                 row['last_seen'] = max(seen) if seen else None
                 row['hidden'] = policy.hidden(key)
-                rows.append(row)
-            self.cached = rows, time.time()
+                row['ignored'] = admin.is_ignored(key)
+                rows.append(admin.node_position(row, now))
+            self.cached = rows, now
+            self.cache_policy = cache_policy
             self.expires = time.monotonic() + 30
             return self.cached
 
@@ -75,7 +83,9 @@ class PrefixExplorer:
         rows, generated = self.snapshot()
         now = generated if now is None else now
         start = now - days * 86400 if days else float('-inf')
-        active = [r for r in rows if r['last_seen'] is not None and start <= r['last_seen'] <= now]
+        observed = [r for r in rows if r['last_seen'] is not None and start <= r['last_seen'] <= now]
+        identity_keys = sorted(r['public_key'] for r in observed)
+        active = [r for r in observed if not r['ignored']]
         keys = sorted(r['public_key'] for r in active)
         counts = {length: Counter(k[:length] for k in keys) for length in (2, 4, 6)}
         references = [dict(public_key=r['public_key'], name=r['name']) for r in active
@@ -106,8 +116,8 @@ class PrefixExplorer:
             distance = None if row['hidden'] else distance_km(point, row)
             if radius and (distance is None or distance > radius):
                 continue
-            index = bisect_left(keys, key)
-            neighbors = keys[max(0, index-1):index] + keys[index+1:index+2]
+            index = bisect_left(identity_keys, key)
+            neighbors = identity_keys[max(0, index-1):index] + identity_keys[index+1:index+2]
             common = 0
             for other in neighbors:
                 size = next((i for i, (a, b) in enumerate(zip(key, other)) if a != b), 64)

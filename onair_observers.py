@@ -1,6 +1,7 @@
 """Per-observer statistics; raw receptions remain in the packet archive."""
 from datetime import datetime
 from onair_repeaters import repeater_summary
+from onair_repeater_policy import registered_policy
 
 
 def reception_token(packet):
@@ -42,10 +43,12 @@ def record_observer(db, packet):
 
 def observer_comparison(db):
     from onair_mqtt import node_label
+    policy = registered_policy(db)
     observers = [dict(origin_id=key or None, origin=name if key else None,
                       last_seen=seen, count=count)
                  for key, name, seen, count in db.execute(
-                     'SELECT origin_id,origin,last_seen,count FROM observers ORDER BY origin_id')]
+                     'SELECT origin_id,origin,last_seen,count FROM observers ORDER BY origin_id')
+                 if not policy.is_ignored(key)]
     rows = [dict(token=token, origin_id=key, count=count, best_rssi=rssi,
                  best_snr=snr, last_seen=seen)
             for token, key, count, rssi, snr, seen in db.execute('SELECT * FROM observer_receptions')]
@@ -53,7 +56,7 @@ def observer_comparison(db):
     # Resolve across ALL observers together, preserving ambiguous prefixes.
     tokens = {row['token'] for row in rows}
     identities = repeater_summary([dict(token=t, count=0, rssi=None, min_rssi=None,
-                                       max_rssi=None, last_seen=0) for t in tokens], names, node_label)
+                                       max_rssi=None, last_seen=0) for t in tokens], names, node_label, policy)
     by_token = {}
     for item in identities:
         item['observers'] = []
@@ -66,7 +69,9 @@ def observer_comparison(db):
         for field in ('count', 'rssi', 'min_rssi', 'max_rssi', 'last_seen'):
             del item[field]
     for row in rows:
-        item = by_token[row.pop('token')]
+        item = by_token.get(row.pop('token'))
+        if item is None or policy.is_ignored(row['origin_id']):
+            continue
         row['origin_id'] = row['origin_id'] or None
         previous = next((r for r in item['observers'] if r['origin_id'] == row['origin_id']), None)
         if previous is None:

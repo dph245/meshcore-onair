@@ -3,15 +3,18 @@ import json
 from onair_payload import decode_payload_details
 from onair_trace import trace_sessions
 from onair_trace_history import Identities, load_locations, locate
+from onair_repeater_policy import registered_policy
 
 BATCH = 500
 PAGE = 50
 
 
 def browse(db, start, end, before=9223372036854775807, first='', last='', hops=None):
-    # Seek by kind/id; even restrictive filters inspect at most BATCH rows.
-    rows = db.execute("""SELECT id,received,packet_json FROM packets
-        WHERE kind='TRACE' AND id<? ORDER BY id DESC LIMIT ?""", (before, BATCH + 1)).fetchall()
+    policy = registered_policy(db)
+    visible = policy.packet_filter(db)
+    # Seek by kind/id; Python processes at most BATCH public receptions per page.
+    rows = db.execute(f"""SELECT id,received,packet_json FROM packets
+        WHERE kind='TRACE' AND id<? {visible} ORDER BY id DESC LIMIT ?""", (before, BATCH + 1)).fetchall()
     items = []
     consumed = 0
     for row_id, received, raw in rows[:BATCH]:
@@ -42,13 +45,16 @@ def detail(db, identity, *, position_cache=None):
         return None
     row_id, received, raw = row
     packet = json.loads(raw)
+    policy = registered_policy(db)
+    if not policy.packet_visible(packet):
+        return None
     identities = Identities(db)
     names = {key: node['name'] for key, node in identities.nodes.items()}
     sessions, _, _ = trace_sessions([(row_id, received, packet)], names)
     if not sessions:
         return None
     item = sessions[0]
-    item.update(source=None, target=None, map_repeater_keys=identities.visibility.repeater_keys)
+    item.update(source=None, target=None, **identities.visibility.public_metadata(policy))
     nodes = [identities.resolve(bytes.fromhex(hop['hash'])) for hop in item['hops']]
     locations = load_locations(db, nodes, position_cache, include_non_repeaters=True)
     stamp = packet.get('source_at')
@@ -61,16 +67,18 @@ def detail(db, identity, *, position_cache=None):
     for index, (hop, node) in enumerate(zip(item['hops'], nodes)):
         hop.update(node)
         measured_at = sample_times.get(index, stamp)
-        hop['position'], hop['location_issue'] = locate(node, locations, measured_at)
+        hop['position'], hop['location_issue'] = locate(node, locations, measured_at, policy)
         if index and hop['snr_min'] is not None:
-            hop['from_position'], hop['from_location_issue'] = locate(nodes[index - 1], locations, measured_at)
+            hop['from_position'], hop['from_location_issue'] = locate(nodes[index - 1], locations, measured_at, policy)
     return item
 
 
-def grouped_snapshot(db, start, end, first='', last='', hops=None):
+def grouped_snapshot(db, start, end, first='', last='', hops=None, *, policy=None):
     """Bounded snapshot using the SAME correlation as the TRACE analysis tab."""
-    rows = db.execute("""SELECT id,received,packet_json FROM packets
-        WHERE kind='TRACE' AND received>=? AND received<?
+    policy = policy or registered_policy(db)
+    visible = policy.packet_filter(db)
+    rows = db.execute(f"""SELECT id,received,packet_json FROM packets
+        WHERE kind='TRACE' AND received>=? AND received<? {visible}
         ORDER BY id DESC LIMIT 5001""", (start, end)).fetchall()
     names = dict(db.execute('SELECT public_key,name FROM nodes'))
     sessions, _, ignored = trace_sessions(

@@ -12,6 +12,7 @@ class MeshLiveModel {
     this.visibility = new RepeaterMapVisibility();
     this.nodes = new Map();
     this.manualNodes = new Map();
+    this.positionOverrides = new Map();
     this.hopTokens = new Set();
     this.prefixes = new Map();
     this.terminals = new Set();
@@ -59,8 +60,11 @@ class MeshLiveModel {
       node.advert_time = Math.max(old.advert_time, node.advert_time);
       node.first_seen = Math.min(old.first_seen, node.first_seen);
       node.last_seen = Math.max(old.last_seen, node.last_seen);
-      if (old.position_time != null && (node.position_time == null || old.position_time > node.position_time)) {
-        for (const field of ['latitude', 'longitude', 'position_time']) node[field] = old[field];
+      if (node.position_source !== 'admin_override' && (old.position_source === 'admin_override' ||
+          (old.position_time != null && (node.position_time == null || old.position_time > node.position_time)))) {
+        for (const field of ['latitude', 'longitude', 'position_time', 'position_source', 'approximate']) {
+          if (field in old) node[field] = old[field];
+        }
       }
     }
     this.nodes.set(key, node);
@@ -70,7 +74,8 @@ class MeshLiveModel {
   }
 
   bootstrap(data) {
-    this.visibility.addKeys(data.map_repeater_keys);
+    this.visibility.addKeys(data.map_repeater_keys, data.map_collision_prefixes);
+    this.positionOverrides = new Map((data.position_overrides || []).map(point => [point.public_key, point]));
     // Merge instead of replacing: ADVERTs can arrive while the HTTP request runs.
     for (const node of data.nodes || []) this.mergeNode(node);
     for (const token of data.tokens || []) this.hopTokens.add(token);
@@ -92,9 +97,14 @@ class MeshLiveModel {
       (node.latitude !== 0 || node.longitude !== 0);
   }
 
-  node(key) {
+  node(key, wallTime = Date.now()) {
     const observed = this.nodes.get(key), manual = this.manualNodes.get(key);
-    if (!manual) return observed;
+    const override = this.positionOverrides.get(key);
+    if (observed && override && wallTime / 1000 >= override.valid_from) {
+      return {...observed, latitude: override.latitude, longitude: override.longitude,
+        approximate: override.approximate, position_time: override.valid_from, position_source: 'admin_override'};
+    }
+    if (!manual || observed?.position_source === 'admin_override') return observed;
     const realPosition = this.validPosition(observed);
     return {...(observed || {public_key: key, node_type: 2, advert_time: null,
       position_time: null, first_seen: null, last_seen: null}),
@@ -102,7 +112,8 @@ class MeshLiveModel {
       name_source: observed?.name ? 'advert' : 'manual',
       latitude: realPosition ? observed.latitude : manual.latitude,
       longitude: realPosition ? observed.longitude : manual.longitude,
-      position_source: realPosition ? 'advert' : 'manual',
+      position_source: realPosition ? 'advert' : manual.position_source || 'manual',
+      approximate: !realPosition && Boolean(manual.approximate),
       manual_source: manual.source, manual_updated_at: manual.updated_at};
   }
 
@@ -131,11 +142,11 @@ class MeshLiveModel {
   }
 
   position(key, wallTime) {
-    const node = this.node(key);
+    const node = this.node(key, wallTime);
     if (!node || this.visibility.hidden(key, node.node_type) || !Number.isFinite(node.latitude) || !Number.isFinite(node.longitude) ||
         Math.abs(node.latitude) > 90 || Math.abs(node.longitude) > 180 ||
         (node.latitude === 0 && node.longitude === 0) ||
-        (node.position_source !== 'manual' &&
+        (!['manual', 'admin_override'].includes(node.position_source) &&
           !(node.last_seen > wallTime / 1000 - MESH_LIVE.ACTIVE_DAYS * 86400))) return;
     return [node.latitude, node.longitude];
   }
@@ -239,6 +250,7 @@ class MeshLiveReplay {
     this.index = 0;
     this.late = 0;
     this.duration = MESH_REPLAY.WINDOW_MS / MESH_REPLAY.SPEED;
+    this.lastSourceTime = data.window_start;
   }
 
   time(now) { return this.elapsed + (this.paused ? 0 : Math.max(0, now - this.anchor)); }
@@ -249,6 +261,11 @@ class MeshLiveReplay {
   advance(now) {
     const changed = new Set(), visualTime = this.time(now), deadline = performance.now() + MESH_REPLAY.FRAME_BUDGET_MS;
     let processed = 0;
+    const sourceTime = this.sourceTime(now) / 1000;
+    for (const point of this.model.positionOverrides.values()) {
+      if (this.lastSourceTime < point.valid_from && point.valid_from <= sourceTime) changed.add(point.public_key);
+    }
+    this.lastSourceTime = sourceTime;
     if (!this.paused) while (this.index < this.data.events.length && processed < MESH_REPLAY.MAX_PER_FRAME) {
       const event = this.data.events[this.index];
       const due = (event.received - this.data.window_start) * 1000 / MESH_REPLAY.SPEED;
@@ -262,6 +279,15 @@ class MeshLiveReplay {
       this.index++; processed++;
     }
     this.model.expireAnimations(visualTime);
+    if (changed.size && this.model.positionOverrides.size) {
+      this.model.active = this.model.active.filter(event => {
+        const eventTime = event.seenAt / 1000;
+        return [event.source, event.target].every(key => {
+          const point = this.model.positionOverrides.get(key);
+          return !point || sourceTime < point.valid_from || eventTime >= point.valid_from;
+        });
+      });
+    }
     return changed;
   }
 
@@ -377,7 +403,7 @@ window.MeshLive = (() => {
       if (!response.ok) throw Error(data.detail || `HTTP ${response.status}`);
       const next = new MeshLiveReplay(data, performance.now());
       if (!data.events.length) { endReplay('Keine archivierten Empfänge in den letzten zehn Minuten.'); return; }
-      repeaterMapVisibility.addKeys(data.bootstrap.map_repeater_keys);
+      repeaterMapVisibility.addKeys(data.bootstrap.map_repeater_keys, data.bootstrap.map_collision_prefixes);
       replay = next; model = replay.model;
       model.visibility.addKeys(repeaterMapVisibility.keys);
       model.hideCollidingAnimations();
@@ -475,7 +501,7 @@ window.MeshLive = (() => {
   function renderNodes(keys = model.nodeKeys()) {
     const now = replay ? replay.sourceTime(performance.now()) : Date.now();
     for (const key of keys) {
-      const node = model.node(key), position = model.position(key, now);
+      const node = model.node(key, now), position = model.position(key, now);
       if (!position) {
         markers.get(key)?.remove(); markers.delete(key); continue;
       }
@@ -500,6 +526,9 @@ window.MeshLive = (() => {
           (node.last_seen == null ? 'Last ADVERT: None (manual)' :
             `Last ADVERT: ${new Date(node.last_seen * 1000).toLocaleString('de-DE')}`);
       }
+      if (node.position_source === 'admin_override') {
+        info.textContent = `${label} · ${key} · Manuelle Standortüberschreibung${node.approximate ? ' (ungefähr)' : ''}`;
+      }
       marker.unbindTooltip().bindTooltip(document.createTextNode(label));
       marker.unbindPopup().bindPopup(info);
     }
@@ -515,7 +544,7 @@ window.MeshLive = (() => {
       if (!response.ok) throw Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (controller !== request || !visible() || mode !== 'live') return;
-      repeaterMapVisibility.addKeys(data.map_repeater_keys);
+      repeaterMapVisibility.addKeys(data.map_repeater_keys, data.map_collision_prefixes);
       model.bootstrap(data);
       model.visibility.addKeys(repeaterMapVisibility.keys);
       model.hideCollidingAnimations();

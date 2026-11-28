@@ -43,7 +43,7 @@ def resolve_node(nodes, query):
     matches = exact or [key for key, node in nodes.items()
                         if query in key.casefold() or query in node['name'].casefold()]
     if not matches:
-        raise ValueError('Node nicht im Nachbargraph gefunden: ' + query)
+        raise ValueError('Node nicht im Nachbargraph gefunden.')
     if len(matches) != 1:
         raise ValueError('Mehrere Nodes passen zu „' + query + '“. Bitte einen vollständigen Hash auswählen.')
     return matches[0]

@@ -251,7 +251,9 @@ function resizeTraceMap() {
       item.hops.forEach((hop, index) => {
         const issue = repeaterMapVisibility.hidden(hop.public_key, hop.node_type, hop.hash.length / 2)
           ? traceLocationIssues.collision : traceLocationIssues[hop.location_issue];
-        const location = position(hop) ? 'Position aus früherem ADVERT' : issue || traceLocationIssues.missing_position;
+        const location = position(hop) ? (hop.position.source === 'admin_override'
+          ? hop.position.approximate ? 'Manuelle Position (ungefähr)' : 'Manuelle Position'
+          : 'Position aus früherem ADVERT') : issue || traceLocationIssues.missing_position;
         const row = text('li', `${traceNode(hop)} · ${location} · SNR: ${hop.snr_min == null ? 'nicht mitgehört' : hop.snr_min + ' dB'}`);
         if (index && hop.from_location_issue) {
           row.append(text('span', ` · Position des sendenden Hops: ${traceLocationIssues[hop.from_location_issue]}`));
@@ -277,7 +279,7 @@ function resizeTraceMap() {
     try {
       const result = await fetchDetail(item.id);
       if (current !== version) return;
-      repeaterMapVisibility.addKeys(result.map_repeater_keys);
+      repeaterMapVisibility.addKeys(result.map_repeater_keys, result.map_collision_prefixes);
       if (selected.size >= 2) { checkbox.checked = false; return; }
       selected.set(item.id, result); details();
       const points = [...selected.values()].flatMap(v => v.hops.flatMap((hop, i) =>
@@ -314,7 +316,7 @@ function resizeTraceMap() {
           selected.set(id, updated);
           changed = true;
         }
-        repeaterMapVisibility.addKeys(updated.map_repeater_keys);
+        repeaterMapVisibility.addKeys(updated.map_repeater_keys, updated.map_collision_prefixes);
       }
       if (changed) details();
       refreshLocations();

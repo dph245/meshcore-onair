@@ -113,7 +113,9 @@ class PrefixExplorerTests(unittest.TestCase):
         self.assertEqual(len(data['cells']), 256)
         count = len(statements)
         page = self.explorer.query(prefix='77', offset=100)
-        self.assertEqual(len(statements), count)
+        self.assertTrue(any('FROM repeater_admin' in sql for sql in statements[count:]))
+        self.assertFalse(any('FROM nodes' in sql or 'FROM repeater_receptions' in sql
+                             for sql in statements[count:]))
         self.assertNotEqual(page['items'][0], data['items'][0])
         self.assertFalse(any('packets' in sql.lower() for sql in statements))
         self.assertLess(time.perf_counter()-started, 5)

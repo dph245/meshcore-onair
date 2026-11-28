@@ -19,7 +19,7 @@ from onair_rf_neighbors import topic_identity, parse_report
 from onair_prefixes import unique_prefix
 from onair_prefix_explorer import PrefixExplorer
 from onair_map_visibility import MapVisibility
-from onair_repeater_policy import migrate as migrate_repeater_admin
+from onair_repeater_policy import RepeaterPolicy, migrate as migrate_repeater_admin
 from onair_repeaters import (record_repeater, repeater_summary, repeater_token,
                              record_repeater_observer, attach_observer_signals)
 from onair_scopes import scope_label
@@ -240,6 +240,10 @@ class Archive:
         # Connections are owned by their calling thread and explicitly closed below.
         return closing(sqlite3.connect(self.path, timeout=5))
 
+    def repeater_policy(self):
+        with self.connect() as db:
+            return RepeaterPolicy(db)
+
     def archive_stats(self):
         with self._stats_lock:
             if self._stats_cache is not None and time.monotonic() < self._stats_expires:
@@ -313,8 +317,11 @@ class Archive:
     def discovery(self, hours=24, limit=100):
         cutoff = time.time() - hours * 3600
         with self.connect() as db:
-            rows = db.execute('''SELECT id,received,packet_json FROM packets
-                WHERE kind='CONTROL' AND received>=? ORDER BY id DESC LIMIT 5001''',
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            visible = policy.packet_filter(db)
+            rows = db.execute(f'''SELECT id,received,packet_json FROM packets
+                WHERE kind='CONTROL' AND received>=? {visible} ORDER BY id DESC LIMIT 5001''',
                               (cutoff,)).fetchall()
             names = dict(db.execute('SELECT public_key,name FROM nodes'))
         sessions, ignored = discovery_sessions(
@@ -326,8 +333,11 @@ class Archive:
     def traces(self, hours=24, limit=100):
         cutoff = time.time() - hours * 3600
         with self.connect() as db:
-            rows = db.execute('''SELECT id,received,packet_json FROM packets
-                WHERE kind='TRACE' AND received>=? ORDER BY id DESC LIMIT 5001''',
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            visible = policy.packet_filter(db)
+            rows = db.execute(f'''SELECT id,received,packet_json FROM packets
+                WHERE kind='TRACE' AND received>=? {visible} ORDER BY id DESC LIMIT 5001''',
                               (cutoff,)).fetchall()
             names = dict(db.execute('SELECT public_key,name FROM nodes'))
         sessions, histories, ignored = trace_sessions(
@@ -341,20 +351,23 @@ class Archive:
         from onair_trace_map import browse, grouped_snapshot, grouped_page
         if grouped:
             # Small bounded cache: page/group clicks never recompute correlation.
-            key = (start, end, first, last, hops)
             with self._distance_lock, self.connect() as db:
+                db.execute('BEGIN')
+                policy = RepeaterPolicy(db)
+                key = (start, end, first, last, hops, policy.signature)
                 cache = getattr(self, '_trace_groups', None)
                 if cache is None:
                     cache = self._trace_groups = OrderedDict()
                 entry = cache.get(key)
                 if entry is None or time.monotonic() >= entry[0]:
-                    entry = (time.monotonic() + 120, grouped_snapshot(db, start, end, first, last, hops))
+                    entry = (time.monotonic() + 120, grouped_snapshot(db, start, end, first, last, hops, policy=policy))
                     cache[key] = entry
                     while len(cache) > 2:
                         cache.popitem(last=False)
                 cache.move_to_end(key)
                 return grouped_page(entry[1], before)
         with self.connect() as db:
+            db.execute('BEGIN')
             return browse(db, start, end, before, first, last, hops)
 
     def trace_map_detail(self, identity):
@@ -561,13 +574,29 @@ class Archive:
         with self.connect() as db:
             db.row_factory = sqlite3.Row
             db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
             nodes = [dict(row) for row in db.execute('''SELECT public_key,name,node_type,
                 advert_time,latitude,longitude,position_time,first_seen,last_seen FROM nodes''')]
             tokens = [row[0] for row in db.execute('''SELECT token FROM repeater_receptions
                 UNION SELECT source FROM repeater_pairs UNION SELECT target FROM repeater_pairs''')]
             manual = [dict(row) for row in db.execute('SELECT * FROM manual_nodes ORDER BY public_key')]
-        return {'nodes': nodes, 'tokens': tokens, 'manual_nodes': manual,
-                'map_repeater_keys': MapVisibility(nodes, manual).repeater_keys}
+        visibility = MapVisibility(nodes, manual)
+        now = time.time()
+        public_nodes = [policy.node_position(n, now) if not visibility.hidden(n['public_key'], n['node_type'])
+                        else dict(n, latitude=None, longitude=None, position_time=None)
+                        for n in nodes if not policy.is_ignored(n['public_key'])]
+        public_manual = []
+        for n in manual:
+            key = n['public_key']
+            if policy.is_ignored(key):
+                continue
+            if visibility.hidden(key):
+                n = dict(n, latitude=None, longitude=None)
+            else:
+                n = policy.node_position(n, now)
+            public_manual.append(n)
+        return {'nodes': public_nodes, 'tokens': policy.public_tokens(tokens), 'manual_nodes': public_manual,
+                **visibility.public_metadata(policy)}
 
     def mesh_live_replay(self):
         from onair_replay import replay_response
@@ -577,19 +606,25 @@ class Archive:
         with self.connect() as db:
             db.row_factory = sqlite3.Row
             db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
             rows = db.execute('''SELECT nodes.*, reception FROM nodes
                 LEFT JOIN node_advert_paths USING(public_key) ORDER BY public_key''').fetchall()
-            manual = [dict(row) for row in db.execute('SELECT public_key FROM manual_nodes')]
+            manual = [dict(row) for row in db.execute('SELECT public_key,name FROM manual_nodes')]
         visibility = MapVisibility(rows, manual)
         prefixes = {}
         for row in rows:
             for length in range(2, len(row['public_key']) + 1, 2):
                 token = row['public_key'][:length]
                 prefixes[token] = None if token in prefixes else row
-        cutoff = time.time() - 28 * 24 * 60 * 60
+        now = time.time()
+        cutoff = now - 28 * 24 * 60 * 60
         items = []
         without_position = inactive = 0
         for row in rows:
+            key = row['public_key']
+            if policy.is_ignored(key):
+                continue
+            row = policy.node_position(dict(row), now)
             historical = row['last_seen'] <= cutoff
             if historical:
                 inactive += 1
@@ -603,6 +638,9 @@ class Archive:
                 item['historical'] = historical
                 raw = item.pop('reception')
                 item['advert_path'] = reception = json.loads(raw) if raw else None
+                if reception and (policy.is_ignored(reception.get('origin_id')) or
+                                  not policy.visible_route(reception.get('hops') or ())):
+                    item['advert_path'] = reception = None
                 if reception and reception['hops'] is not None:
                     hops = []
                     for token in reception['hops']:
@@ -612,6 +650,13 @@ class Archive:
                                          ambiguous=token in prefixes and match is None))
                     reception['hops'] = hops
                 items.append(item)
+        manual_overrides = [
+            policy.node_position(dict(n, node_type=2, first_seen=None, last_seen=None,
+                                      historical=False, advert_path=None), now)
+            for n in manual if n['public_key'] not in prefixes and not policy.is_ignored(n['public_key'])
+            and policy.override_at(n['public_key'], now) and not visibility.hidden(n['public_key'])
+        ]
+        items.extend(manual_overrides)
         # Reuse the already loaded rows: search must expose every repeater candidate,
         # including identities excluded from marker display by the existing rules.
         visible = {item['public_key'] for item in items}
@@ -620,29 +665,33 @@ class Archive:
                                        if visibility.hidden(row['public_key']) else
                                        None if row['public_key'] in visible else 'Keine bekannte Kartenposition'),
                           historical=row['last_seen'] <= cutoff)
-                     for row in rows if row['node_type'] == 2]
+                     for row in rows if row['node_type'] == 2 and not policy.is_ignored(row['public_key'])]
+        repeaters.extend(dict(public_key=row['public_key'], name=row['name'], unavailable=None, historical=False)
+                         for row in manual_overrides)
         return {'items': items, 'repeaters': repeaters,
                 'without_position': without_position, 'inactive': inactive,
-                'map_repeater_keys': visibility.repeater_keys}
+                **visibility.public_metadata(policy)}
 
-    def neighbors(self):
+    def neighbors(self, db=None, policy=None, now=None):
+        if db is not None:
+            return neighbor_summary(db, policy=policy, now=now)
         with self.connect() as db, db:
             db.execute('BEGIN')
             return neighbor_summary(db)
 
     def distance_analysis(self, start, end, minimum=200, source='', target='', offset=0):
         pair = tuple(sorted((source, target)))
-        key = (start, end, minimum, pair, self.position_mode, self.position_failure)
         # Keep expensive requests out of the existing neighbor snapshot lock.
-        with self._distance_lock:
+        with self._distance_lock, self.connect() as db:
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            key = (start, end, minimum, pair, self.position_mode, self.position_failure, policy.signature)
             cached = self._distance_cache.get(key)
             if cached is None or time.monotonic() >= cached[0]:
-                with self.connect() as db, db:
-                    db.execute('BEGIN')
-                    mode = 'legacy' if self.position_failure else self.position_mode
-                    result = evaluate_positions(db, mode, lambda factory:
-                        analyze_distance(db, start, end, minimum, source, target,
-                                         positions_factory=factory), self._position_failed)
+                mode = 'legacy' if self.position_failure else self.position_mode
+                result = evaluate_positions(db, mode, lambda factory:
+                    analyze_distance(db, start, end, minimum, source, target,
+                                     positions_factory=factory, policy=policy), self._position_failed)
                 cached = (time.monotonic() + 120, result)
                 self._distance_cache[key] = cached
                 while len(self._distance_cache) > 2:
@@ -652,12 +701,17 @@ class Archive:
 
     def _refresh_neighbors(self):
         # Caller owns the lock; all clients and representations share one snapshot.
-        if self._neighbors_items is None or time.monotonic() >= self._neighbors_expires:
-            items = self.neighbors()['items']
-            self._neighbors_items = items
-            self._neighbors_json = None
-            self._neighbors_responses.clear()
-            self._neighbors_expires = time.monotonic() + 30
+        with self.connect() as db:
+            db.execute('BEGIN')
+            policy, now = RepeaterPolicy(db), time.time()
+            key = policy.current_key(now)
+            if (self._neighbors_items is None or time.monotonic() >= self._neighbors_expires
+                    or key != self._neighbors_policy):
+                self._neighbors_items = self.neighbors(db, policy, now)['items']
+                self._neighbors_policy = key
+                self._neighbors_json = None
+                self._neighbors_responses.clear()
+                self._neighbors_expires = time.monotonic() + 30
 
     def neighbors_json(self):
         with self._neighbors_lock:
@@ -718,16 +772,17 @@ class Archive:
         with self.connect() as db:
             db.row_factory = sqlite3.Row
             db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
             rows = db.execute('SELECT * FROM repeater_receptions').fetchall()
             signals = db.execute('SELECT * FROM repeater_observer_signals').fetchall() if include_observers else []
             names = dict(db.execute('SELECT public_key,name FROM nodes'))
-        items = repeater_summary(rows, names, node_label)
+        items = repeater_summary(rows, names, node_label, policy)
         # Resolve identities using all known tokens before filtering activity.
         if hours:
             since = time.time() - hours * 3600
             items = [item for item in items if item['last_seen'] >= since]
         if include_observers:
-            attach_observer_signals(items, signals)
+            attach_observer_signals(items, [s for s in signals if not policy.is_ignored(s['origin_id'])])
             if hours:
                 for item in items:
                     item['observers'] = [signal for signal in item['observers']
@@ -742,6 +797,12 @@ class Archive:
         with self.connect() as db:
             # Resolve tokens, read the bounds and stream the rows in the same snapshot.
             db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            if policy.has_ignored_prefix(identity):
+                return empty
+            if policy.has_ignored:
+                policy.install_packet_filter(db)
+                where += ' AND onair_packet_visible(packet_json)'
             db.row_factory = sqlite3.Row
             # Every token is at least one byte. Only candidates in this branch
             # can affect the shared resolver's result for the requested identity.
@@ -751,7 +812,7 @@ class Archive:
                 'SELECT * FROM repeater_receptions WHERE token >= ? AND token < ?', bounds).fetchall()
             names = dict(db.execute(
                 'SELECT public_key,name FROM nodes WHERE public_key >= ? AND public_key < ?', bounds))
-            items = repeater_summary(candidates, names, str)
+            items = repeater_summary(candidates, names, str, policy)
             item = next((item for item in items if item['id'] == identity), None)
             if item is None:
                 return empty
@@ -844,7 +905,7 @@ class Archive:
             raise RuntimeError(f'RF-Nachbarschaftsarchiv nicht vollständig gespeichert: {self.rf_neighbor_error}')
 
     def search_nodes(self, q='', after=None, limit=50):
-        clauses, args = [], []
+        clauses, args = ['NOT EXISTS (SELECT 1 FROM repeater_admin a WHERE a.public_key=lower(nodes.public_key) AND a.ignored=1)'], []
         if '*' in q:
             clauses.append('instr(casefold(public_key), ?) = 1')
             args.append(q.split('*', 1)[0].casefold())
@@ -876,10 +937,19 @@ class Archive:
             if value is not None:
                 clauses.append(f'{column} {op} ?')
                 args.append(value)
-        where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
         with self.connect() as db:
-            rows = db.execute('SELECT id,packet_json FROM packets' + where + ' ORDER BY id DESC LIMIT ?', args + [limit + 1]).fetchall()
-        items = [dict(id=row[0], packet=json.loads(row[1])) for row in rows[:limit]]
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            if policy.has_ignored:
+                policy.install_packet_filter(db)
+                clauses.append('onair_packet_visible(packet_json)')
+                deadline = time.monotonic() + 5
+                db.set_progress_handler(lambda: time.monotonic() > deadline, 10000)
+            where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
+            rows = db.execute('SELECT id,received,packet_json FROM packets' + where + ' ORDER BY id DESC LIMIT ?',
+                              args + [limit + 1]).fetchall()
+        items = [dict(id=ident, packet=policy.public_packet(json.loads(raw), received))
+                 for ident, received, raw in rows[:limit]]
         for item in items:
             decoded = item['packet']['decoded']
             decoded['scope_label'] = scope_label(decoded)

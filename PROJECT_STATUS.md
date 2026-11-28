@@ -1,5 +1,22 @@
 # Projektstand
 
+## Administrative Repeater-Verwaltung, Sprint 2
+
+Stand 28.11.2026. Die öffentlichen REST-Routen, der Live-WebSocket und
+MeshLive-Replay verwenden die administrative Leseregel aus Schema 19.
+Ignore schützt auch kurze, mehrdeutige Pfade. Historische TRACE-Aggregate
+und Messdetails berücksichtigen vollständige Routen einschließlich Hops
+ohne SNR. Der Positionsvorrang gilt ab dem gespeicherten Zeitpunkt. Im
+betroffenen Zeitraum bleiben ursprüngliche ADVERT-Koordinaten und ihre
+Rohdarstellungen im Archiv.
+
+279 Python-Tests, 19 Deno-Skripte und vier Chromium-Regressionsläufe
+bestanden. Auf dem lokalen Archiv mit rund 2,74 Mio. Paketen benötigte die
+kompakte TRACE-Gesamtübersicht bei
+aktivem Ignore 55,56 ms im Median. Sprint 3 ergänzt den geschützten
+Administrationszugang und die Oberfläche.
+[Öffentliche Pfade, Laufzeit und Datenschutzgrenzen](docs/repeater-admin.md#sprint-2--öffentliche-lesepfade)
+
 ## Administrative Repeater-Verwaltung, Sprint 1
 
 Stand 28.11.2026. Schema 19 ergänzt `repeater_admin` und die zentrale

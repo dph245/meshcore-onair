@@ -7,6 +7,7 @@ from onair_neighbors import distance_km
 from onair_map_visibility import MapVisibility
 from onair_observer_radio import CORE_FIELDS, RadioProfiles, observer_identity, radio_profile_at
 from onair_payload import decode_payload_details
+from onair_repeater_policy import registered_policy
 from onair_trace import WINDOW_SECONDS
 from onair_trace_positions import TracePositionCache
 from onair_trace_quality import DirectionSamples, RULES, assess_link, assess_profile, directional_coverage, percentiles
@@ -259,16 +260,16 @@ def load_locations(db, nodes, cache, *, include_non_repeaters=False):
     })
 
 
-def locate(node, locations, stamp):
+def locate(node, locations, stamp, policy):
     timeline = locations.get(node['public_key'])
     if timeline is None:
         return None, node['state']
     if stamp is None:
         return None, 'missing_measurement_time'
-    return timeline.at(stamp)
+    return policy.position_at(node['public_key'], stamp, lambda: timeline.at(stamp))
 
 
-def _sample_query(start, end, pair=None):
+def _sample_query(start, end, pair=None, blocked='[]'):
     where = 'event_at>=? AND event_at<?'
     args = [start, end]
     if pair:
@@ -276,11 +277,13 @@ def _sample_query(start, end, pair=None):
         marks = '(?,?,?,?)'
         where += f' AND ((source IN {marks} AND target IN {marks}) OR (source IN {marks} AND target IN {marks}))'
         args.extend(left + right + right + left)
+    if blocked != '[]':
+        where += ' AND measurement_id NOT IN (SELECT value FROM json_each(?))'
+        args.append(blocked)
     return where, args
 
 
-def _samples(db, start, end, pair=None):
-    where, args = _sample_query(start, end, pair)
+def _samples(db, where, args):
     groups = _observations(db, f'SELECT DISTINCT measurement_id FROM trace_sample WHERE {where}', args)
     for ident, hop, source, target, snr, stamp in db.execute(f'''SELECT measurement_id,hop,source,target,
             snr_qdb,event_at FROM trace_sample WHERE {where} ORDER BY event_at DESC,measurement_id DESC,hop DESC''',
@@ -289,25 +292,46 @@ def _samples(db, start, end, pair=None):
         yield ident, hop, source, target, snr, stamp, profile, quality, groups[ident]
 
 
-def _visible_link(identities, locations, source, target, stamp):
+def _visible_link(identities, locations, source, target, stamp, policy):
     a, b = identities.resolve(source), identities.resolve(target)
     if a['state'] != 'resolved' or b['state'] != 'resolved':
         return None, None, a['state'] if a['state'] != 'resolved' else b['state']
     ka, kb = a['public_key'], b['public_key']
     if ka == kb:
         return None, None, 'same_identity'
-    pa, issue_a = locate(a, locations, stamp)
-    pb, issue_b = locate(b, locations, stamp)
+    pa, issue_a = locate(a, locations, stamp, policy)
+    pb, issue_b = locate(b, locations, stamp, policy)
     issue = issue_a or issue_b
     return (a, b), None if issue else (pa, pb), issue
 
 
-def _summary(db, start, end):
+def _blocked_measurements(db, start, end, policy):
+    if not policy.has_ignored:
+        return '[]'
+    blocked = [ident for ident, route, size, private_observer in db.execute('''SELECT m.id,m.route,m.hash_bytes,
+        EXISTS (SELECT 1 FROM trace_observation o
+            JOIN repeater_admin a ON a.public_key=o.observer_id AND a.ignored=1
+            WHERE o.measurement_id=m.id)
+        FROM trace_measurement m WHERE m.first_at<? AND m.last_at>=?''', (end, start))
+        if private_observer or not policy.route_bytes_visible(route, size)]
+    return json.dumps(sorted(blocked))
+
+
+def _summary(db, start, end, blocked, policy):
+    joins = where = ''
+    args = [start, end]
+    if policy.has_ignored:
+        policy.install_packet_filter(db)
+        joins = ' LEFT JOIN packets p ON o.measurement_id IS NULL AND p.id=o.packet_id'
+        where = ''' AND ((o.measurement_id IS NOT NULL
+                           AND o.measurement_id NOT IN (SELECT value FROM json_each(?)))
+                      OR (o.measurement_id IS NULL AND onair_packet_visible(p.packet_json)))'''
+        args.append(blocked)
     groups, partial, invalid, receptions = db.execute('''SELECT COUNT(DISTINCT o.measurement_id),
         COUNT(DISTINCT CASE WHEN length(m.snrs)<length(m.route)/m.hash_bytes THEN m.id END),
         COUNT(*)-COUNT(o.measurement_id),COUNT(*) FROM trace_observation o
-        LEFT JOIN trace_measurement m ON m.id=o.measurement_id
-        WHERE o.event_at>=? AND o.event_at<?''', (start, end)).fetchone()
+        LEFT JOIN trace_measurement m ON m.id=o.measurement_id''' + joins +
+        ' WHERE o.event_at>=? AND o.event_at<?' + where, args).fetchone()
     return dict(measurements=groups, partial=partial, undecodable=invalid, receptions=receptions)
 
 
@@ -329,7 +353,9 @@ def _snr_summary(readings):
 def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, position_cache=None):
     """Aggregate the normalized projection and page a single link on demand."""
     identities = Identities(db)
-    where, args = _sample_query(start, end, pair)
+    policy = registered_policy(db)
+    blocked = _blocked_measurements(db, start, end, policy)
+    where, args = _sample_query(start, end, pair, blocked)
     tokens = {token for row in db.execute(f'''SELECT DISTINCT source,target FROM trace_sample
         WHERE {where}''', args) for token in row}
     locations = load_locations(db, (identities.resolve(token) for token in tokens), position_cache)
@@ -343,12 +369,12 @@ def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, posit
     observers = set()
     samples = []
     sample_count = 0
-    for ident, hop, left, right, snr, stamp, profile, quality, observations in _samples(db, start, end, pair):
+    for ident, hop, left, right, snr, stamp, profile, quality, observations in _samples(db, where, args):
         spreading = dict(profile).get('spreading_factor')
         if spreading is not None:
             sfs.add(spreading)
         selected = sf == 'all' or sf == ('unknown' if spreading is None else str(spreading))
-        endpoints, points, reason = _visible_link(identities, locations, left, right, stamp)
+        endpoints, points, reason = _visible_link(identities, locations, left, right, stamp, policy)
         if selected and not pair:
             selected_ids.add(ident)
             if reason:
@@ -424,13 +450,14 @@ def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, posit
         }
         link.update(profiles=groups, coverage=coverage, analysis=assess_link(selected_groups, coverage),
                     distance_km=distance_km(*link['positions']))
-    summary = _summary(db, start, end)
+    summary = _summary(db, start, end, blocked, policy)
     # Every sampled measurement has an observation in the same event window.
     summary.update(without_visible_links=summary['measurements'] - len(visible_ids),
                    visible_samples=sample_count, unmapped_samples=dict(missing),
                    unmapped_measurements=len(selected_ids - selected_visible_ids))
+    progress = status(db)
     result = dict(links=list(links_by_key.values()), summary=summary, spreading_factors=sorted(sfs),
-                  backfill=status(db), start=start, end=end)
+                  backfill=dict(done=progress['done']) if policy.has_ignored else progress, start=start, end=end)
     if not compact:
         result['analysis_rules'] = RULES
     return result
@@ -442,6 +469,9 @@ def measurement(db, ident, *, position_cache=None):
     if row is None:
         return None
     wire, size, route, snrs, first, last = row
+    policy = registered_policy(db)
+    if not policy.route_bytes_visible(route, size):
+        return None
     payload_at = 6 if wire[0] == 3 else 2
     payload = wire[payload_at:]
     identities = Identities(db)
@@ -449,6 +479,8 @@ def measurement(db, ident, *, position_cache=None):
     nodes = [identities.resolve(token) for token in tokens]
     locations = load_locations(db, nodes, position_cache)
     observations = _observations(db, 'SELECT ? AS measurement_id', (ident,))[ident]
+    if any(policy.is_ignored(o['observer_id']) for o in observations):
+        return None
     metadata = {row[0]: row[1:] for row in db.execute('''SELECT o.packet_id,p.origin,
             json_extract(p.packet_json,'$.rssi'),json_extract(p.packet_json,'$.snr'),
             o.radio_match,o.radio_reason,o.radio_observed_at
@@ -462,12 +494,12 @@ def measurement(db, ident, *, position_cache=None):
         snr = (snrs[index] - 256 if snrs[index] >= 128 else snrs[index]) / 4 if index < len(snrs) else None
         evidence = [o for o in observations if o['duplicate_of'] is None and o['snr_count'] > index]
         stamp = min((o['event_at'] for o in evidence), default=None)
-        point, issue = locate(node, locations, stamp)
+        point, issue = locate(node, locations, stamp, policy)
         profile, quality = _profile_assignment(observations, index)
         hop = dict(node, snr=snr, time=stamp, position=point, location_issue=issue,
                    profile=dict(profile), quality=quality)
         if index and stamp is not None:
-            from_point, from_issue = locate(nodes[index - 1], locations, stamp)
+            from_point, from_issue = locate(nodes[index - 1], locations, stamp, policy)
             hop.update(from_position=from_point, from_location_issue=from_issue)
         hops.append(hop)
     return dict(id=ident, tag=f'{int.from_bytes(payload[:4], "little"):08x}',

@@ -560,10 +560,13 @@ function mapNodeInfo(item) {
   info.append(text('strong', `${item.name || 'Ohne Namen'} [${item.public_key.slice(0, 6)}]`));
   if (item.historical) info.append(text('div', 'Historischer Standort · seit mindestens 4 Wochen kein ADVERT empfangen. Aktuelle Erreichbarkeit unbekannt.'));
   for (const value of [type, `Public Key: ${item.public_key}`,
-    `Position: ${item.latitude.toFixed(6)}, ${item.longitude.toFixed(6)}`,
-    `Position vom: ${new Date(item.position_time * 1000).toLocaleString('de-DE')}`,
-    `Zuerst empfangen: ${new Date(item.first_seen * 1000).toLocaleString('de-DE')}`,
-    `Zuletzt empfangen: ${new Date(item.last_seen * 1000).toLocaleString('de-DE')}`]) {
+    `Position${item.approximate ? ' (ungefähr)' : ''}: ${item.latitude.toFixed(6)}, ${item.longitude.toFixed(6)}`,
+    item.position_source === 'admin_override' ? 'Manuelle Standortüberschreibung' :
+      `Position vom: ${new Date(item.position_time * 1000).toLocaleString('de-DE')}`,
+    item.first_seen == null ? 'Kein ADVERT empfangen' :
+      `Zuerst empfangen: ${new Date(item.first_seen * 1000).toLocaleString('de-DE')}`,
+    item.last_seen == null ? null : `Zuletzt empfangen: ${new Date(item.last_seen * 1000).toLocaleString('de-DE')}`]) {
+    if (value == null) continue;
     info.append(text('div', value));
   }
   if (item.node_type === 2) info.append(mapAdvertPath(item));
@@ -579,7 +582,7 @@ async function loadMapNodes() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     if (paused) return;
-    repeaterMapVisibility.addKeys(result.map_repeater_keys);
+    repeaterMapVisibility.addKeys(result.map_repeater_keys, result.map_collision_prefixes);
     lastMapNodes = result;
     historicalMapKeys = new Set(result.items.filter(item => item.historical).map(item => item.public_key));
     lastMapNodesTime = new Date().toLocaleTimeString('de-DE');

@@ -18,3 +18,12 @@ class MapVisibility:
     def hidden(self, key, node_type=2, prefix_bytes=None):
         return ((prefix_bytes is None or prefix_bytes <= 3) and node_type == 2
                 and bool(key) and key[:6].lower() in self.collisions)
+
+    def public_metadata(self, policy):
+        keys = policy.public_keys(self.repeater_keys)
+        metadata = dict(map_repeater_keys=keys)
+        inherited = {key[:6] for key in keys
+                     if key[:6] in self.collisions and policy.has_ignored_prefix(key[:6])}
+        if inherited:
+            metadata['map_collision_prefixes'] = sorted(inherited)
+        return metadata

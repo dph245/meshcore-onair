@@ -16,6 +16,20 @@ const data = events => ({window_start:start,window_end:end,speed:10,
   bootstrap:{nodes:structuredClone(nodes),tokens:[]},events});
 function advance(r, t) { for(let i=0;i<30;i++) { const before=r.index; r.advance(t); if(r.index===before) break; } }
 {
+  const input = data([event(1, 3)]);
+  input.bootstrap.position_overrides = [{public_key: keys[0], valid_from: start + 5,
+    latitude: 53.25, longitude: 11, approximate: true}];
+  const replay = new MeshLiveReplay(input, 0);
+  replay.advance(300);
+  assert(replay.model.active.length > 0, 'Earlier events animate with historical ADVERT positions');
+  assert(replay.model.position(keys[0], (start + 4.99) * 1000)[0] === 52, 'No geometry from a future override');
+  const changed = replay.advance(500);
+  assert(changed.has(keys[0]), 'A dated override updates the marker without a packet at the transition');
+  assert(replay.model.position(keys[0], (start + 5) * 1000)[0] === 53.25, 'Boundary uses the override');
+  assert(replay.model.node(keys[0], (start + 5) * 1000).approximate, 'Approximation survives playback');
+  assert(replay.model.active.every(e => e.source !== keys[0] && e.target !== keys[0]), 'Previous trails lose the superseded geometry');
+}
+{
   const r = new MeshLiveReplay(data([event(1,1),event(2,3),event(3,12)]), 500);
   r.advance(599); assert(r.index===0, 'Historical gap compressed by exactly 10');
   r.advance(600); assert(r.index===1 && r.model.active.length===2, 'Both evidence types share renderer/model');

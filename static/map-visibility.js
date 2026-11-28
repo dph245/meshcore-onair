@@ -4,12 +4,13 @@ class RepeaterMapVisibility {
     this.prefixes = new Map();
     this.keys = new Set();
     this.collisions = new Set();
+    this.inheritedCollisions = new Set();
     this.changed = new Set();
     this.listeners = new Set();
     this.version = 0;
   }
 
-  addKeys(keys = []) {
+  addKeys(keys = [], collisionPrefixes = []) {
     let changed = false;
     for (const value of keys) {
       const key = typeof value === 'string' ? value.toLowerCase() : '';
@@ -25,6 +26,12 @@ class RepeaterMapVisibility {
       else this.changed.add(key);
       changed = true;
     }
+    for (const prefix of collisionPrefixes) {
+      if (!/^[0-9a-f]{6}$/.test(prefix) || this.inheritedCollisions.has(prefix)) continue;
+      this.inheritedCollisions.add(prefix);
+      for (const key of this.prefixes.get(prefix) || []) this.changed.add(key);
+      changed = true;
+    }
     if (changed) {
       this.version++;
       for (const listener of this.listeners) listener();
@@ -33,7 +40,10 @@ class RepeaterMapVisibility {
 
   hidden(value, nodeType = 2, prefixBytes = 3) {
     const key = value?.toLowerCase();
-    if ((nodeType != null && nodeType !== 2) || !this.keys.has(key) || !this.collisions.has(key.slice(0, 6))) return false;
+    if ((nodeType != null && nodeType !== 2) || !this.keys.has(key)) return false;
+    const prefix = key.slice(0, 6);
+    if (prefixBytes <= 3 && this.inheritedCollisions.has(prefix)) return true;
+    if (!this.collisions.has(prefix)) return false;
     return prefixBytes <= 3 || [...this.prefixes.get(key.slice(0, 6))]
       .some(other => other !== key && other.startsWith(key.slice(0, prefixBytes * 2)));
   }

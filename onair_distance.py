@@ -9,6 +9,7 @@ import re
 from zoneinfo import ZoneInfo
 
 from onair_neighbors import MAX_LINK_DISTANCE_KM, distance_km, resolve_path_tokens
+from onair_repeater_policy import registered_policy
 
 ZONE = ZoneInfo('Europe/Berlin')
 MAX_RECEPTIONS = 25000
@@ -93,11 +94,22 @@ class Positions:
         index = bisect_right(self.times[key], received) - 1
         return self.values[key][index] if index >= 0 else None
 
-    def possibly_distant(self, a, b, minimum):
-        if a not in self.bounds or b not in self.bounds:
+    def possibly_distant(self, a, b, minimum, overrides=None):
+        def bound(key):
+            fallback = self.bounds.get(key)
+            override = overrides.get(key) if overrides else None
+            if override is None:
+                return fallback
+            if fallback is None:
+                return override, 0
+            point, radius = fallback
+            return point, max(radius, distance_km(point, override))
+
+        left, right = bound(a), bound(b)
+        if left is None or right is None:
             return False
-        pa, ra = self.bounds[a]
-        pb, rb = self.bounds[b]
+        pa, ra = left
+        pb, rb = right
         # Triangle bound also finds formerly distant nodes that have since moved.
         separation = distance_km(pa, pb)
         return (separation + ra + rb >= minimum
@@ -115,17 +127,20 @@ def bins(start, end):
     return result
 
 
-def analyze(db, start, end, minimum=200, source='', target='', *, positions_factory=None):
+def analyze(db, start, end, minimum=200, source='', target='', *, positions_factory=None, policy=None):
     pair_filter = tuple(sorted((source, target))) if source or target else None
     if pair_filter and (source == target or not all(re.fullmatch('[0-9a-f]{64}', k) for k in pair_filter)):
         raise ValueError('Zwei unterschiedliche vollständige Repeater-IDs angeben.')
     validate_window(start, end, minimum, scoped=pair_filter is not None)
+    policy = policy or registered_policy(db)
     nodes = {r[0]: dict(id=r[0], name=r[1] or r[0], node_type=r[2], latitude=r[3], longitude=r[4])
              for r in db.execute('SELECT public_key,name,node_type,latitude,longitude FROM nodes')}
     tokens = {t for row in db.execute('SELECT source,target FROM repeater_pairs') for t in row}
     resolved = resolve_path_tokens(db, nodes, tokens)
     ambiguous_tokens = {token for token, node in resolved.items() if node['ambiguous']}
     positions = (positions_factory or Positions)(db, start, end, pair_filter or ())
+    last_stamp = math.nextafter(end, -math.inf)
+    overrides = {key: point for key in nodes if (point := policy.override_at(key, last_stamp))}
     pair_cache = {}
     candidates = {}
     ambiguous_paths = 0
@@ -143,6 +158,8 @@ def analyze(db, start, end, minimum=200, source='', target='', *, positions_fact
             path_args.extend(json.dumps(token) for token in aliases)
     for raw, in db.execute(path_query, path_args):
         hops = json.loads(raw)
+        if not policy.visible_route(hops):
+            continue
         directions = set()
         ambiguous = len(hops) > 1 and any(token in ambiguous_tokens for token in hops)
         for left, right in set(zip(hops, hops[1:])):
@@ -153,9 +170,9 @@ def analyze(db, start, end, minimum=200, source='', target='', *, positions_fact
                 if (a and b and a['resolved'] and b['resolved'] and not a['ambiguous']
                         and not b['ambiguous'] and a['id'] != b['id']
                         and (pair_filter is None or tuple(sorted((a['id'], b['id']))) == pair_filter)):
-                    if a['id'] not in positions.bounds or b['id'] not in positions.bounds:
+                    if any(key not in positions.bounds and key not in overrides for key in (a['id'], b['id'])):
                         missing_position_pairs.add(tuple(sorted((a['id'], b['id']))))
-                    elif positions.possibly_distant(a['id'], b['id'], minimum):
+                    elif positions.possibly_distant(a['id'], b['id'], minimum, overrides):
                         pair_cache[key] = (a['id'], b['id'])
             if pair_cache[key]:
                 directions.add(pair_cache[key])
@@ -187,19 +204,23 @@ def analyze(db, start, end, minimum=200, source='', target='', *, positions_fact
     global_packets = set()
     missing_at_reception = 0
     candidate_receptions = 0
-    for row_id, received, raw in receptions():
-        candidate_receptions += 1
-        if candidate_receptions > limit:
+    for inspected, (row_id, received, raw) in enumerate(receptions(), 1):
+        if inspected > limit:
             count = f'{limit:,}'.replace(',', '.')
             scope = ' für diese Verbindung' if pair_filter else ''
             raise AnalysisLimitError(f'Mehr als {count} passende Empfänge{scope}. Bitte Zeitraum verkürzen oder Mindestentfernung erhöhen.')
         packet = json.loads(raw)
+        if not policy.packet_visible(packet):
+            continue
+        candidate_receptions += 1
         d = packet['decoded']
         path = json.dumps(d['hops'], separators=(',', ':'))
         identity = packet_identity(d)
         matches = defaultdict(list)
         for a, b in candidates[path]:
-            dist = distance_km(positions.at(a, received), positions.at(b, received))
+            pa, _ = policy.position_at(a, received, lambda: (positions.at(a, received), None))
+            pb, _ = policy.position_at(b, received, lambda: (positions.at(b, received), None))
+            dist = distance_km(pa, pb)
             if dist is None:
                 missing_at_reception += 1
                 continue
@@ -209,7 +230,16 @@ def analyze(db, start, end, minimum=200, source='', target='', *, positions_fact
             matches[pair].append(('forward' if a == pair[0] else 'reverse', dist))
         for pair, directions in matches.items():
             if pair not in links:
-                links[pair] = dict(source=nodes[pair[0]], target=nodes[pair[1]],
+                endpoints = []
+                for key in pair:
+                    endpoint = nodes[key]
+                    if policy.has_override(key):
+                        point = policy.override_at(key, last_stamp) or positions.at(key, last_stamp)
+                        endpoint = dict(endpoint, latitude=None, longitude=None)
+                        if point:
+                            endpoint.update(point)
+                    endpoints.append(endpoint)
+                links[pair] = dict(source=endpoints[0], target=endpoints[1],
                     receptions=0, forward_receptions=0, reverse_receptions=0,
                     first_seen=received, last_seen=received,
                     distance_min_km=directions[0][1], distance_max_km=directions[0][1],

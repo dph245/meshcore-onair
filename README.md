@@ -11,8 +11,9 @@ TRACE prüft Standorte zum Messzeitpunkt. Die Entfernungstoleranz ist mit
 Schema 16 erstellt vor der Migration vorhandener Archive eine SQLite-Sicherung.
 [Datenmodell, Vergleichsbetrieb, Wiederaufbau und lokaler Benchmark](docs/positions-history.md).
 
-Schema 19 ergänzt den Datenspeicher und die zentrale Leseregel für die
-[administrative Repeater-Verwaltung](docs/repeater-admin.md).
+Schema 19 ergänzt die zentrale Leseregel für die administrative Repeater-Verwaltung.
+Öffentliche Karten, APIs, Replay und Live-Stream berücksichtigen Ignore und
+zeitgebundene Standortüberschreibungen. [Datenmodell und öffentliche Lesepfade](docs/repeater-admin.md)
 
 ## Start
 

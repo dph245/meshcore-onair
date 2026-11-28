@@ -2,7 +2,9 @@
 import json
 import math
 import re
+import time
 from datetime import datetime
+from onair_repeater_policy import registered_policy
 
 MAX_LINK_DISTANCE_KM = 500
 
@@ -124,8 +126,10 @@ def resolve_path_tokens(db, nodes, tokens):
     return resolved
 
 
-def neighbor_summary(db):
-    nodes = {row[0]: {'id': row[0], 'name': row[1] or row[0], 'node_type': row[2],
+def neighbor_summary(db, *, policy=None, now=None):
+    policy = policy or registered_policy(db)
+    now = time.time() if now is None else now
+    nodes = {row[0]: {'id': row[0], 'public_key': row[0], 'name': row[1] or row[0], 'node_type': row[2],
                       'latitude': row[3], 'longitude': row[4]}
              for row in db.execute('SELECT public_key,name,node_type,latitude,longitude FROM nodes')}
     pairs = db.execute('''SELECT source,target,count,forward_count,reverse_count,first_seen,last_seen
@@ -133,6 +137,8 @@ def neighbor_summary(db):
     resolved = resolve_path_tokens(db, nodes, {token for row in pairs for token in row[:2]})
     links = {}
     for left, right, count, forward, reverse, first, last in pairs:
+        if not policy.visible_route((left, right)):
+            continue
         a, b = resolved[left], resolved[right]
         if a['id'] > b['id']:
             a, b = b, a
@@ -143,7 +149,8 @@ def neighbor_summary(db):
         if key not in links:
             links[key] = dict(source=a, target=b, count=0, forward_count=0,
                               reverse_count=0, first_seen=first, last_seen=last,
-                              distance_km=distance_km(nodes.get(a['id']), nodes.get(b['id']))
+                              distance_km=distance_km(policy.node_position(nodes[a['id']], now),
+                                                      policy.node_position(nodes[b['id']], now))
                               if a['resolved'] and b['resolved'] and not a['ambiguous'] and not b['ambiguous'] else None)
         link = links[key]
         link['count'] += count
