@@ -33,3 +33,33 @@
   Empfangsbelege beim Aufklappen. Referenzwerte und Grenzen der ausführlichen
   API-Antwort stehen in der
   [Netzqualitätsanalyse](docs/trace-history.md#netzqualitätsanalyse).
+
+## Deployment
+
+- Freigegebene Commits an `raspi` pushen. Auf dem VPS im bestehenden
+  OnAir-Checkout den freigegebenen Branch per `git pull --ff-only`
+  aktualisieren. Compose-Projekt, `.env`, Datenpfad und Proxy-Konfiguration
+  beibehalten. Der reguläre Startbefehl ist `docker compose up -d --build`.
+- Wenn das Image oder Datenbankschema vorab geprüft werden muss, die
+  laufende Image-ID vor dem Build mit einem separaten Rückfall-Tag
+  sichern. `docker compose build onair` bei laufendem Altdienst ausführen.
+  Die neue Image-ID festhalten und SQLite in einem isolierten
+  `docker run --rm --network none --entrypoint python IMAGE_ID ...`
+  ohne Datenbank-Mount prüfen. Danach exakt dieses Image mit
+  `docker compose up -d --no-build --pull never onair` starten und
+  die Image-ID des Containers abgleichen.
+- Vor einer Migration freien VPS-Speicher für die Rückfallsicherung,
+  gesonderte Wiederherstellungsdatei, WAL und Backfill budgetieren.
+  Sicherungen auf dem VPS belassen. Vor dem Wechsel die Rücksicherung
+  auf einer separaten Datei prüfen. Den Writer sauber stoppen, eine
+  aktuelle konsistente SQLite-Sicherung anlegen und ihre Integrität,
+  Schema-Version und letzte Paket-ID prüfen. Bei Platzmangel,
+  Prüffehlern oder ungesichertem Rückfall anhalten und Rücksprache halten.
+- Schema 19 zunächst mit `ONAIR_ADMIN_ENABLED=false` starten.
+  Container-Health, Schema-Version, TRACE- und Repeater-Backfill,
+  WAL, MQTT-Empfang sowie öffentliches HTTP und WebSocket prüfen.
+  Die Freigabe des WireGuard-Admin-Zugangs erfolgt getrennt.
+- Für einen Rückfall den Writer stoppen, den migrierten Stand mitsamt
+  vorhandenen WAL-/SHM-Dateien sichern und die geprüfte Rückfallsicherung
+  mit dem vorherigen Compose-Stand und getaggten Image wieder in Betrieb
+  nehmen. Die Rückfallsicherung nach dem Wechsel zunächst aufbewahren.
