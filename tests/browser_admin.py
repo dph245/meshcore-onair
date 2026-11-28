@@ -36,7 +36,8 @@ def certificate(folder):
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(hours=1)).not_valid_after(now + timedelta(hours=1))
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address('127.0.0.1'))]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address('127.0.0.1')),
+                                                         x509.DNSName('localhost')]), critical=False)
             .sign(key, hashes.SHA256()))
     cert_path, key_path = folder / 'cert.pem', folder / 'key.pem'
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))

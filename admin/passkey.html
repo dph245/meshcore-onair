@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration · MeshCore OnAir</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/admin/style.css">
+  <script src="/static/admin/passkey.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>MeshCore <span>OnAir</span></h1>
+  <a href="/">Öffentliche Ansicht</a>
+  <button id="theme-toggle" type="button" aria-pressed="false">Lightmode</button>
+</header>
+<main class="admin">
+  <section class="archive admin-login">
+    <h2>Repeater-Verwaltung</h2>
+    <form id="passkey-login" hidden>
+      <button type="submit">Mit Passkey anmelden</button>
+    </form>
+    <form id="passkey-setup" hidden>
+      <label>Einmalcode <input id="passkey-code" type="password" autocomplete="off" maxlength="43" required></label>
+      <button type="submit">Passkey einrichten</button>
+    </form>
+    <p id="passkey-status" role="status"></p>
+    <a id="passkey-login-link" href="/admin/login" hidden>Zur Anmeldung</a>
+  </section>
+</main>
+</body>
+</html>

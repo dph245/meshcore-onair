@@ -1,4 +1,4 @@
-"""Server-side authentication for the optional WireGuard administrative origin."""
+"""Server-side authentication and request boundary for the optional administration."""
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 from getpass import GetPassWarning, getpass
@@ -26,6 +26,8 @@ MAX_AGE = 8 * 3600
 IDLE_AGE = 30 * 60
 LOGIN_INTERVAL = 60
 LOGIN_LIMIT = 5
+PASSKEY_POSTS = frozenset(f'/api/admin/passkey/{operation}/{step}'
+                          for operation in ('login', 'setup') for step in ('options', 'verify'))
 PREVIEW_AGE = 5 * 60
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 ADMIN_LOG_PATH = re.compile(r'/(?:api/)?admin(?:/|$)')
@@ -98,7 +100,7 @@ class Session:
 
 
 class AdminAuth:
-    def __init__(self, origin, networks, verifier, trusted_proxy=None):
+    def __init__(self, origin, networks, verifier, trusted_proxy=None, *, passkey_db=None):
         parsed = urlsplit(origin)
         if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
                 or parsed.password is not None or parsed.path or parsed.query or parsed.fragment
@@ -107,10 +109,15 @@ class AdminAuth:
             raise ValueError('Admin-Origin muss eine kanonische HTTPS-Origin sein.')
         self.origin, self.host = origin, parsed.netloc
         self.networks = tuple(ip_network(value) for value in networks)
-        if not self.networks or any(network.prefixlen == 0 for network in self.networks):
+        if (passkey_db is None and not self.networks) or any(network.prefixlen == 0 for network in self.networks):
             raise ValueError('Admin-Netze müssen explizit begrenzt sein.')
         self.proxy = _address(trusted_proxy) if trusted_proxy else None
-        self.salt, self.digest = verifier
+        self.passkeys = None
+        if passkey_db is not None:
+            from onair_admin_passkeys import Passkeys
+            self.passkeys = Passkeys(passkey_db, origin, parsed.hostname)
+        else:
+            self.salt, self.digest = verifier
         self.sessions = OrderedDict()
         self.attempts = OrderedDict()
         self.lock = Lock()
@@ -122,9 +129,14 @@ class AdminAuth:
         if os.environ.get('ONAIR_ADMIN_ENABLED', '').strip().lower() not in ('1', 'true'):
             return None
         networks = [value.strip() for value in os.environ.get('ONAIR_ADMIN_CIDRS', '').split(',') if value.strip()]
-        return cls(os.environ.get('ONAIR_ADMIN_ORIGIN', ''), networks,
-                   read_verifier(os.environ.get('ONAIR_ADMIN_VERIFIER_FILE', '')),
-                   os.environ.get('ONAIR_ADMIN_TRUSTED_PROXY', '').strip())
+        mode = os.environ.get('ONAIR_ADMIN_AUTH', 'password').strip()
+        origin = os.environ.get('ONAIR_ADMIN_ORIGIN', '')
+        proxy = os.environ.get('ONAIR_ADMIN_TRUSTED_PROXY', '').strip()
+        if mode == 'passkey':
+            return cls(origin, networks, None, proxy, passkey_db=os.environ.get('ONAIR_ADMIN_PASSKEY_DB', ''))
+        if mode == 'password':
+            return cls(origin, networks, read_verifier(os.environ.get('ONAIR_ADMIN_VERIFIER_FILE', '')), proxy)
+        raise ValueError('Ungültiges Admin-Anmeldeverfahren.')
 
     def client_address(self, request):
         if _header(request, 'host').lower() != self.host or not request.client:
@@ -141,7 +153,7 @@ class AdminAuth:
                 address = _address(_header(request, 'X-OnAir-Client-IP'))
         except ValueError:
             return None
-        if any(address in network for network in self.networks):
+        if (self.passkeys and not self.networks) or any(address in network for network in self.networks):
             return address
 
     def allow_mutation(self, request, session=None):
@@ -158,8 +170,7 @@ class AdminAuth:
             if now - entry.created >= MAX_AGE or now - entry.last_seen >= IDLE_AGE:
                 del self.sessions[key]
 
-    def login(self, address, password, previous_token=''):
-        """Return a fresh cookie and session, or an HTTP status for failure."""
+    def take_attempt(self, bucket):
         now = time.monotonic()
         with self.lock:
             for key, times in list(self.attempts.items()):
@@ -167,23 +178,30 @@ class AdminAuth:
                     times.popleft()
                 if not times:
                     del self.attempts[key]
-            times = self.attempts.get(address)
+            times = self.attempts.get(bucket)
             if (times is not None and len(times) >= LOGIN_LIMIT) or (
                     times is None and len(self.attempts) >= 256):
-                return 429, None
-            if not self.verifications.acquire(blocking=False):
-                return 429, None
-            self.attempts.setdefault(address, deque()).append(now)
+                return False
+            self.attempts.setdefault(bucket, deque()).append(now)
+            return True
+
+    def login(self, address, password, previous_token=''):
+        """Return a fresh cookie and session, or an HTTP status for failure."""
+        if not self.take_attempt(address) or not self.verifications.acquire(blocking=False):
+            return 429, None
         try:
             match = hmac.compare_digest(_password_digest(password, self.salt), self.digest)
         finally:
             self.verifications.release()
         if not match:
             return 401, None
+        return self.new_session(address, previous_token, address)
+
+    def new_session(self, address, previous_token, attempt_bucket):
         with self.lock:
             now = time.monotonic()
             self._prune_sessions(now)
-            self.attempts.pop(address, None)
+            self.attempts.pop(attempt_bucket, None)
             self.sessions.pop(_key(previous_token), None)
             if len(self.sessions) >= 128:
                 self.sessions.popitem(last=False)
@@ -206,6 +224,10 @@ class AdminAuth:
     def logout(self, token):
         with self.lock:
             self.sessions.pop(_key(token), None)
+
+    def revoke_sessions(self):
+        with self.lock:
+            self.sessions.clear()
 
     def confirm_changes(self, session, proposal, token=None):
         now = int(time.monotonic())
@@ -273,7 +295,11 @@ class AdminBoundary:
         else:
             session = auth.session(request.cookies.get(COOKIE, ''), address)
             method = request.method
-            login = (method, path) in (('GET', '/admin/login'), ('POST', '/api/admin/login'))
+            login = (method, path) == ('GET', '/admin/login')
+            if auth.passkeys:
+                login |= (method == 'GET' and path == '/admin/setup') or (method == 'POST' and path in PASSKEY_POSTS)
+            else:
+                login |= (method, path) == ('POST', '/api/admin/login')
             if not login and session is None:
                 response = (RedirectResponse('/admin/login', status_code=303) if method in ('GET', 'HEAD')
                             and path == '/admin' else JSONResponse({'detail': 'Anmeldung erforderlich.'}, status_code=401))

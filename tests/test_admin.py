@@ -3,6 +3,7 @@ import asyncio
 from datetime import datetime
 from http.cookies import SimpleCookie
 import json
+import os
 from pathlib import Path
 from secrets import token_urlsafe
 import stat
@@ -14,6 +15,7 @@ from urllib.parse import urlencode, urlsplit
 
 import onair_admin
 from onair_admin_auth import AdminAuth, COOKIE, IDLE_AGE, MAX_AGE, read_verifier, write_verifier
+from onair_admin_passkeys import SETUP_AGE, PasskeyDenied
 from onair_archive import Archive
 from onair_web import app
 from test_public_repeater_policy import MOVED, MOVED_SIGNER, OLD_LAT, OLD_LON, VISIBLE, VISIBLE_SIGNER, iso, signed_advert
@@ -60,6 +62,87 @@ def decode(response):
 
 def confirmed(proposal, review):
     return {**proposal, 'confirmation': review['confirmation'], 'preview_context': review['preview_context']}
+
+
+class AdminPasskeyTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.folder / 'passkeys.sqlite3'
+        self.auth = AdminAuth(ORIGIN, [], None, '172.20.0.1', passkey_db=self.path)
+        self.enterContext(patch.object(app.state, 'admin_auth', self.auth, create=True))
+
+    async def send(self, path, *, data=None, origin=ORIGIN, peer='172.20.0.1', client=OUTSIDE):
+        return await request(path, method='GET' if data is None else 'POST', data=data,
+                             origin=origin, peer=peer, scheme='http',
+                             headers=[('x-onair-proto', 'https'), ('x-onair-client-ip', client)])
+
+    async def test_public_login_and_setup_respect_proxy_origin_and_disabled_admin(self):
+        path = '/api/admin/passkey/login/options'
+        self.assertEqual((await self.send('/admin'))[0], 303)
+        page = await self.send('/admin/login')
+        self.assertEqual(page[0], 200)
+        self.assertIn(b'Mit Passkey anmelden', page[2])
+        self.assertNotIn(b'Admin-Passwort', page[2])
+        self.assertEqual((await self.send(path, data={}, peer=WG_CLIENT))[0], 404)
+        self.assertEqual((await self.send(path, data={}, origin='https://foreign.example.test'))[0], 403)
+        self.assertEqual((await self.send(path, data={}, origin=None))[0], 403)
+        self.assertEqual((await self.send('/api/admin/login', data={'password': 'ignored'}))[0], 401)
+        self.assertEqual((await self.send('/api/admin/repeaters'))[0], 401)
+        with patch.object(app.state, 'admin_auth', None):
+            self.assertEqual((await self.send(path, data={}))[0], 404)
+            self.assertEqual((await self.send('/admin/setup'))[0], 404)
+
+    async def test_setup_code_is_private_temporary_and_bound_to_challenge(self):
+        options = '/api/admin/passkey/setup/options'
+        verify = '/api/admin/passkey/setup/verify'
+        with patch('onair_admin_passkeys.time.time', return_value=100):
+            setup_code = self.auth.passkeys.issue_setup_code()
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertNotIn(setup_code.encode(), self.path.read_bytes())
+        with patch('onair_admin_passkeys.time.time', return_value=100 + SETUP_AGE):
+            self.assertEqual((await self.send(options, data={'setup_code': setup_code}))[0], 403)
+        setup_code = self.auth.passkeys.issue_setup_code()
+        response = await self.send(options, data={'setup_code': setup_code})
+        self.assertEqual(response[0], 200)
+        challenge = decode(response)
+        self.assertEqual(challenge['public_key']['rp']['id'], 'admin.example.test')
+        attempt = {'challenge_id': challenge['challenge_id'], 'credential': {}}
+        self.assertEqual((await self.send(verify, data=attempt, client=WG_CLIENT))[0], 403)
+        self.assertEqual((await self.send(verify, data=attempt))[0], 403)
+        self.assertEqual((await self.send(verify, data=attempt))[0], 403)
+        self.assertEqual((await self.send('/api/admin/passkey/login/verify', data=attempt))[0], 403)
+        self.assertEqual((await self.send(options, data={'setup_code': 'x' * 43}))[0], 403)
+        self.assertEqual((await self.send(options, data={'setup_code': 'x' * 43}))[0], 429)
+
+    def test_store_uses_same_origin_and_requires_private_file(self):
+        with self.assertRaises(ValueError):
+            AdminAuth('https://other.example.test', [], None, passkey_db=self.path)
+        with self.assertRaises(ValueError):
+            AdminAuth('https://127.0.0.1', [], None, passkey_db=self.path)
+        alias = self.folder / 'alias.sqlite'
+        alias.symlink_to(self.path)
+        with self.assertRaises(OSError):
+            AdminAuth(ORIGIN, [], None, passkey_db=alias)
+        self.path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            AdminAuth(ORIGIN, [], None, passkey_db=self.path)
+
+    def test_new_code_invalidates_preexisting_setup_challenge(self):
+        passkeys = self.auth.passkeys
+        code = passkeys.issue_setup_code()
+        options = passkeys.options('setup', OUTSIDE, code)
+        passkeys.issue_setup_code()
+        with self.assertRaises(PasskeyDenied):
+            passkeys.finish('setup', OUTSIDE, options['challenge_id'], {})
+
+    def test_passkey_mode_is_explicit_and_needs_no_password_verifier(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(AdminAuth.from_env())
+        with patch.dict(os.environ, {
+            'ONAIR_ADMIN_ENABLED': 'true', 'ONAIR_ADMIN_AUTH': 'passkey',
+            'ONAIR_ADMIN_ORIGIN': ORIGIN, 'ONAIR_ADMIN_PASSKEY_DB': str(self.path),
+        }, clear=True):
+            self.assertIsNotNone(AdminAuth.from_env().passkeys)
 
 
 class AdminTests(unittest.IsolatedAsyncioTestCase):

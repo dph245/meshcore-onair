@@ -7,9 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from webauthn.helpers.exceptions import WebAuthnException
 
 from onair_admin_auth import COOKIE, COOKIE_FLAGS, LOGIN_INTERVAL, MAX_AGE
 from onair_admin_history import TraceIndexPending
+from onair_admin_passkeys import PasskeyBusy, PasskeyDenied
 import onair_admin_repeaters as repeaters
 from onair_assets import render_page
 
@@ -62,7 +64,15 @@ def _validate(function, *args, **kwargs):
 def login_page(request: Request):
     if request.state.admin_session:
         return RedirectResponse('/admin', status_code=303)
-    return HTMLResponse(render_page(ROOT / 'admin' / 'login.html', ROOT / 'static'))
+    page = 'passkey.html' if request.app.state.admin_auth.passkeys else 'login.html'
+    return HTMLResponse(render_page(ROOT / 'admin' / page, ROOT / 'static'))
+
+
+@router.get('/admin/setup')
+def setup_page(request: Request):
+    if not request.app.state.admin_auth.passkeys:
+        raise HTTPException(404, 'Nicht gefunden.')
+    return HTMLResponse(render_page(ROOT / 'admin' / 'passkey.html', ROOT / 'static'))
 
 
 @router.get('/admin')
@@ -72,13 +82,15 @@ def admin_page():
 
 @router.post('/api/admin/login')
 async def login(request: Request):
+    auth = request.app.state.admin_auth
+    if auth.passkeys:
+        raise HTTPException(404, 'Nicht gefunden.')
     body = await _body(request, 4096)
     password = body.get('password') if isinstance(body, dict) and set(body) == {'password'} else None
     if not isinstance(password, str) or not 1 <= len(password.encode(errors='surrogatepass')) <= 512:
         raise HTTPException(401, 'Anmeldung fehlgeschlagen.')
     if any('\ud800' <= character <= '\udfff' for character in password):
         raise HTTPException(401, 'Anmeldung fehlgeschlagen.')
-    auth = request.app.state.admin_auth
     token, session = await run_in_threadpool(auth.login, request.state.admin_address,
                                               password, request.cookies.get(COOKIE, ''))
     if session is None:
@@ -86,9 +98,55 @@ async def login(request: Request):
             raise HTTPException(429, 'Zu viele Anmeldeversuche. Bitte später versuchen.',
                                 headers={'Retry-After': str(LOGIN_INTERVAL)})
         raise HTTPException(401, 'Anmeldung fehlgeschlagen.')
+    return _signed_in(token)
+
+
+def _signed_in(token):
     response = Response(status_code=204)
     response.set_cookie(COOKIE, token, max_age=MAX_AGE, **COOKIE_FLAGS)
     return response
+
+
+@router.post('/api/admin/passkey/{operation}/{step}')
+async def passkey(request: Request, operation: str, step: str):
+    auth = request.app.state.admin_auth
+    if not auth.passkeys or operation not in ('login', 'setup') or step not in ('options', 'verify'):
+        raise HTTPException(404, 'Nicht gefunden.')
+    address = request.state.admin_address
+    if not auth.take_attempt((address, operation)):
+        raise HTTPException(429, 'Zu viele Anmeldeversuche. Bitte später versuchen.',
+                            headers={'Retry-After': str(LOGIN_INTERVAL)})
+    body = await _body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, 'Ungültige JSON-Anfrage.')
+    return await run_in_threadpool(_passkey, request, operation, step, body, auth, address)
+
+
+def _passkey(request, operation, step, body, auth, address):
+    passkeys = auth.passkeys
+    if not passkeys.lock.acquire(blocking=False):
+        raise HTTPException(429, 'Passkey-Prüfung ausgelastet. Bitte erneut versuchen.')
+    try:
+        if step == 'options':
+            return passkeys.options(operation, address, body.get('setup_code'))
+        replaced = passkeys.finish(operation, address, body.get('challenge_id'), body.get('credential'))
+        if operation == 'setup':
+            if replaced:
+                auth.revoke_sessions()
+                response = Response(status_code=204)
+                response.delete_cookie(COOKIE, **COOKIE_FLAGS)
+                return response
+            return Response(status_code=204)
+        token, _ = auth.new_session(address, request.cookies.get(COOKIE, ''), (address, operation))
+        return _signed_in(token)
+    except PasskeyBusy as exc:
+        raise HTTPException(429, 'Passkey-Prüfung ausgelastet. Bitte später versuchen.') from exc
+    except (PasskeyDenied, WebAuthnException, ValueError, TypeError, RecursionError) as exc:
+        raise HTTPException(403, 'Passkey oder Einmalcode konnte nicht bestätigt werden.') from exc
+    except sqlite3.Error as exc:
+        raise HTTPException(503, 'Passkey-Anmeldung momentan nicht verfügbar.') from exc
+    finally:
+        passkeys.lock.release()
 
 
 @router.get('/api/admin/session')

@@ -2,6 +2,7 @@
 .admin-workspace { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
 .admin-detail { border-inline-start: 1px solid var(--border); background: var(--surface); }
 .admin-login { max-width: 600px; }
+.admin-login form[hidden] { display: none; }
 .admin-list, .admin-detail { min-width: 0; }
 .admin-table { overflow-x: auto; margin-block: 8px 12px; }
 .admin-table td { vertical-align: top; white-space: normal; }

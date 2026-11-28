@@ -347,8 +347,8 @@ class Dashboard:
 async def lifespan(app):
     try:
         app.state.admin_auth = AdminAuth.from_env()
-    except (OSError, ValueError):
-        logging.error('OnAir-Administration deaktiviert. HTTPS-Origin, Zugangsnetze und Verifier prüfen.')
+    except (OSError, ValueError, sqlite3.Error):
+        logging.error('OnAir-Administration deaktiviert. HTTPS-Origin, Zugangsregeln und Anmeldedaten prüfen.')
         app.state.admin_auth = None
     archive = Archive()
     app.state.archive = archive
