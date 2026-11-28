@@ -21,7 +21,7 @@ Python 3.10 oder neuer, im Projektverzeichnis:
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn onair_web:app --host 127.0.0.1 --port 8000
+.venv/bin/python -m uvicorn onair_web:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
 Im Browser **http://127.0.0.1:8000** öffnen. Der Webserver startet den MQTT-Monitor
@@ -503,10 +503,11 @@ Keine produktiven Dienste wurden neu gestartet und keine Migration ausgeführt.
 
 ### Öffentlicher Betrieb: lesende Schnittstellen
 
-Die HTTP-Routen lesen Archivdaten bzw. liefern statische Dateien und Kanalnamen.
-Es gibt keine POST-/PUT-/PATCH-/DELETE-Routen und keinen MQTT-Publish- oder
-MeshCore-Sendepfad im Anwendungscode. Die SQLite-Schreibpfade werden durch den
-internen MQTT-Empfang angesteuert, nicht durch Besucheranfragen.
+Die öffentlichen HTTP-Routen lesen Archivdaten bzw. liefern statische Dateien
+und Kanalnamen. Die standardmäßig deaktivierte Repeater-Verwaltung hat einen
+separaten, auf HTTPS und zugelassene Client-Netze beschränkten Zugang. Ihre
+Änderungen betreffen die Verwaltungsregeln in SQLite. OnAir bleibt ein passiver
+MQTT-Subscriber. [Betrieb der Repeater-Verwaltung über WireGuard](docs/repeater-admin.md#sprint-3--administrationszugang-und-bedienung)
 
 `/ws` ist auf Anwendungsebene ein reiner Server-Datenstream. Eine eingehende
 Text- oder Binärnachricht, auch eine leere, beendet die betreffende Verbindung

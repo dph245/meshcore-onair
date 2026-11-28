@@ -4,6 +4,12 @@ from datetime import datetime
 import json
 
 
+def effective_override(stamp, latitude, longitude, valid_from, approximate):
+    if stamp is not None and (valid_from is None or stamp >= valid_from):
+        return dict(latitude=latitude, longitude=longitude, approximate=approximate,
+                    source='admin_override')
+
+
 def registered_policy(db):
     """Allow offline readers of pre-19 archives and projected benchmark fixtures."""
     has_store = db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='repeater_admin'").fetchone()
@@ -67,11 +73,8 @@ class RepeaterPolicy:
 
     def override_at(self, public_key, stamp):
         fields = self._overrides.get(public_key.lower()) if public_key else None
-        if stamp is not None and fields is not None:
-            latitude, longitude, valid_from, approximate = fields
-            if valid_from is None or stamp >= valid_from:
-                return dict(latitude=latitude, longitude=longitude, approximate=approximate,
-                            source='admin_override')
+        if fields is not None:
+            return effective_override(stamp, *fields)
 
     def has_override(self, public_key):
         return public_key.lower() in self._overrides

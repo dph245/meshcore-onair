@@ -143,9 +143,123 @@ und die Paket-IDs nicht dekodierbarer TRACE-Empfänge begrenzt. Die Messung
 bewertet die lokale Latenz. Der aktuelle Produktionssnapshot und die
 Deployment-Prüfung folgen in Sprint 5.
 
+## Sprint 3 · Administrationszugang und Bedienung
+
+Die geschützte Seite `/admin` verwendet OnAirs Theme, Suchformular,
+Tabelle und Detailansicht. Sie führt signiert bekannte Repeater,
+manuelle Repeater und bereits verwaltete Schlüssel. Ein bloßes
+Funkpräfix reicht für einen Eingriff nicht aus. Der letzte gültige
+RX-ADVERT zeigt die OnAir-Empfangszeit. Der ursprüngliche Standort
+zeigt die zuletzt gespeicherten ADVERT-Koordinaten samt Gerätezeit.
+Eine vorhandene manuelle Referenz erscheint separat. Bei Ignore oder
+einer geografischen Präfixkollision zeigt das Feld für den aktuell
+wirksamen Standort den Grund der Ausblendung.
+
+Vor dem Speichern zeigt die Bestätigung die geänderten Werte und den
+aktuell wirksamen Standort vorher und nachher. Zeiten im Formular und
+in der Bestätigung sind UTC. Die Bestätigung bindet den geprüften
+Inhalt, den Public Key und die erwartete Revision für fünf Minuten
+an die aktuelle Sitzung. Die kurze Schreibtransaktion ändert die
+Verwaltungszeile und erhöht deren Revision. Bei einer konkurrierenden
+Änderung folgt HTTP 409 mit einem Hinweis zum Neuladen. Für öffentliche
+Ausgaben gelten bis Sprint 4 die bereits in Sprint 2 beschriebenen
+Lesesnapshot-Prüfungen und die WebSocket-Aktualisierung.
+
+### Konfiguration für WireGuard
+
+Ohne explizite Aktivierung antworten die administrativen Pfade mit HTTP 404.
+Eine unvollständige oder fehlerhafte Konfiguration deaktiviert den Zugang.
+Die öffentliche OnAir-Instanz bleibt erreichbar.
+
+| Einstellung | Wert |
+| --- | --- |
+| `ONAIR_ADMIN_ENABLED` | `true` aktiviert den Zugang. |
+| `ONAIR_ADMIN_ORIGIN` | Kanonische HTTPS-Origin mit optionalem Port, etwa `https://admin.example.test`. |
+| `ONAIR_ADMIN_CIDRS` | Explizit erlaubte WireGuard-Clientnetze, kommagetrennt. Einzelne IPv4-/IPv6-Peers sind als `/32` bzw. `/128` möglich. |
+| `ONAIR_ADMIN_VERIFIER_FILE` | Lesbare, private Verifier-Datei außerhalb des Repositories bzw. Container-Anwendungsverzeichnisses. |
+| `ONAIR_ADMIN_TRUSTED_PROXY` | Optional genau eine IP-Adresse des Proxys, wie sie die OnAir-Verbindung sieht. |
+| `ONAIR_HTTP_BIND` | Optionale Docker-Hostadresse für das veröffentlichte Backend, bei einem Proxy auf demselben Host beispielsweise `127.0.0.1`. |
+
+Den Verifier über ein interaktives Terminal erzeugen, z. B. mit
+`.venv/bin/python -m onair_admin_auth /geschuetzter/pfad/admin-verifier`.
+Das Passwort muss mindestens 16 Zeichen haben. Die Datei wird mit Modus
+`0600` neu angelegt und enthält Salt und scrypt-Verifier. Bei Docker die
+Datei separat und schreibgeschützt einbinden, etwa unter
+`/run/onair/admin-verifier`. Sie muss dem Anwendungsbenutzer lesbar sein.
+Passwort, Verifier und Sitzungsdaten gehören in die private Betriebsumgebung.
+Das Passwort wird ausschließlich im HTTPS-Request-Body übermittelt.
+Proxy und Fehlerdiagnose dürfen Request-Bodies, Cookies und Sicherheitsheader
+der Admin-Routen nicht protokollieren. [Python-Dokumentation zu scrypt](https://docs.python.org/3.13/library/hashlib.html#hashlib.scrypt)
+
+Für WireGuard-Betrieb den Admin-HTTPS-Listener an die WireGuard-Adresse
+binden und den Zugriff über die Firewall auf das WireGuard-Interface
+begrenzen. Der öffentliche Proxy sperrt `/admin` und `/api/admin` samt
+Unterpfaden. Falls derselbe Proxy auch öffentlich zum Backend weiterleitet,
+muss er eingehende `X-OnAir-Client-IP`- und `X-OnAir-Proto`-Header dort
+entfernen. Das Backend prüft anschließend das eingehende Client-Netz und
+den Host der konfigurierten HTTPS-Origin.
+
+Direktes TLS verwendet die tatsächliche Client-Adresse. Bei einem
+konfigurierten TLS-Proxy muss der Proxy beide Header am Admin-Listener aus
+der tatsächlichen Verbindung neu setzen. Beispiel für das Weiterleiten
+vom WireGuard-gebundenen nginx-HTTPS-Listener an ein privates Backend.
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8083;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-OnAir-Client-IP $remote_addr;
+    proxy_set_header X-OnAir-Proto $scheme;
+    client_max_body_size 32k;
+    client_body_buffer_size 32k;
+    access_log off;
+}
+```
+
+OnAir akzeptiert diese Header ausschließlich von der explizit
+konfigurierten Proxy-IP und verlangt je Header genau einen Wert.
+Docker und `start` starten Uvicorn mit `--no-proxy-headers`, damit
+der Socket-Peer am Backend prüfbar bleibt. Bei anderen Startwegen
+dieselbe Uvicorn-Option verwenden. Ist am WireGuard-Listener zusätzlich
+die öffentliche Live-Ansicht erwünscht, gelten deren dokumentierte
+WebSocket-Proxy-Einstellungen weiter. Die produktive WireGuard- und
+nginx-Konfiguration wird in Sprint 5 abgenommen.
+[nginx-Dokumentation zur Headerweitergabe](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+
+### Sitzungen und Tests
+
+Der Zugang hat ein lokales Administratorkonto. Sitzungen liegen im
+Arbeitsspeicher des einzelnen Web-Workers, sind an die geprüfte
+Client-Adresse gebunden und enden nach 30 Minuten Inaktivität,
+spätestens nach acht Stunden. Anmeldung ersetzt die vorhandene
+Sitzung. Abmeldung und Neustart machen Sitzungen ungültig. Der Browser
+erhält ein hostgebundenes Cookie mit `Secure`, `HttpOnly` und
+`SameSite=Strict`. Schreibanforderungen prüfen die exakte Origin,
+den JSON-Content-Type und den sitzungsgebundenen CSRF-Token. Die
+Anmeldung prüft Origin und JSON-Content-Type und begrenzt
+Anmeldeversuche pro Client. Die Antworten des Admin-Bereichs sind
+mit `Cache-Control: no-store` und einer restriktiven Content Security
+Policy versehen. [Cookie-Attribute](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes)
+
+Die API-Regressionen prüfen insbesondere den deaktivierten Zustand,
+Zugriffe außerhalb der erlaubten Netze, manipulierte Proxy-Header,
+CSRF, Sitzungswechsel und -ablauf, Überlastgrenzen, manipulierte
+Bestätigungen und gleichzeitige Schreibversuche. Der Browser-Test
+verwendet echtes HTTPS auf Loopback und ein temporäres Archiv.
+285 Python-Tests, 19 Deno-Skripte und der Chromium-Test bestanden.
+
+Auf dem lokalen Archiv mit Paket-ID bis 2.745.144 wurden je 15 warme
+SQLite-Abrufe gemessen. Der Median lag bei 2,77 ms für die erste Seite
+mit 50 Einträgen, 2,82 ms für eine Namenssuche, 0,09 ms für die Suche
+nach vollständigem Key und 0,01 ms für einen Detailabruf.
+Die Quelle war im Lesemodus geöffnet. Bei fehlendem ADVERT-Empfangspfad
+nutzt der Admin-Abruf den vorhandenen Index für den vollständigen
+ADVERT-Key.
+
 ## Weitere Sprints
 
-Sprint 3 ergänzt den geschützten Administrationszugang und die Weboberfläche.
-Sprint 4 liefert Vorschau, Auditprotokoll und die gezielte Cache-Invalidierung
-über die administrativen Schreibpfade. Sprint 5 umfasst die Datenschutz-
-und Performance-Abnahme sowie die Deployment-Vorbereitung.
+Sprint 4 ergänzt die historische Auswirkungsvorschau, das Auditprotokoll
+und die gezielte Cache-Invalidierung über die administrativen Schreibpfade.
+Sprint 5 umfasst die abschließende Datenschutz- und Performance-Abnahme
+einschließlich der in Sprint 2 dokumentierten Restgrenzen sowie die
+Deployment-Vorbereitung.

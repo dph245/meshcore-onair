@@ -4,3 +4,5 @@
 !onair_*.py
 !static/
 !static/**
+!admin/
+!admin/*.html

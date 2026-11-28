@@ -5,7 +5,7 @@ services:
     init: true
     stop_grace_period: 30s
     ports:
-      - "0.0.0.0:${ONAIR_HTTP_PORT:-8083}:8083"
+      - "${ONAIR_HTTP_BIND:-0.0.0.0}:${ONAIR_HTTP_PORT:-8083}:8083"
     environment:
       ONAIR_MQTT_HOST: ${ONAIR_MQTT_HOST:-192.168.88.40}
       ONAIR_MQTT_PORT: ${ONAIR_MQTT_PORT:-1883}
@@ -17,6 +17,11 @@ services:
       ONAIR_SHOW_TX: "${ONAIR_SHOW_TX:-false}"
       ONAIR_POSITION_MODE: "${ONAIR_POSITION_MODE:-legacy}"
       ONAIR_TRACE_POSITION_TOLERANCE_M: "${ONAIR_TRACE_POSITION_TOLERANCE_M:-25}"
+      ONAIR_ADMIN_ENABLED: "${ONAIR_ADMIN_ENABLED:-false}"
+      ONAIR_ADMIN_ORIGIN: "${ONAIR_ADMIN_ORIGIN:-}"
+      ONAIR_ADMIN_CIDRS: "${ONAIR_ADMIN_CIDRS:-}"
+      ONAIR_ADMIN_TRUSTED_PROXY: "${ONAIR_ADMIN_TRUSTED_PROXY:-}"
+      ONAIR_ADMIN_VERIFIER_FILE: "${ONAIR_ADMIN_VERIFIER_FILE:-}"
       ONAIR_DB_PATH: /data/onair.sqlite3
     volumes:
       - ./data:/data

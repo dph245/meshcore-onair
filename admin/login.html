@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration · MeshCore OnAir</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/admin/style.css">
+  <script src="/static/admin/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>MeshCore <span>OnAir</span></h1>
+  <a href="/">Öffentliche Ansicht</a>
+  <button id="theme-toggle" type="button" aria-pressed="false">Lightmode</button>
+</header>
+<main class="admin">
+  <section class="archive admin-login">
+    <h2>Repeater-Verwaltung</h2>
+    <form id="admin-login" action="/api/admin/login" method="post">
+      <label>Admin-Passwort <input id="admin-password" name="password" type="password"
+                                   autocomplete="current-password" required maxlength="512"></label>
+      <button type="submit">Anmelden</button>
+    </form>
+    <p id="admin-login-status" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

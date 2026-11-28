@@ -111,10 +111,15 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_real_application_versions_all_local_styles_and_scripts(self):
         import onair_web
+        from onair_assets import render_page
         status, headers, body = await request(onair_web.app, '/')
         self.assertEqual(status, 200)
         self.assertEqual(headers['cache-control'], 'no-cache')
-        urls = re.findall(r'(?:src|href)="(/static/[^\"]+)"', body.decode())
+        self.assertNotIn(b'/static/admin/', body)
+        admin = onair_web.STATIC.parent / 'admin'
+        pages = [body.decode(), *(render_page(admin / name, onair_web.STATIC)
+                                  for name in ('index.html', 'login.html'))]
+        urls = set(re.findall(r'(?:src|href)="(/static/[^\"]+)"', '\n'.join(pages)))
         expected = {p.relative_to(onair_web.STATIC).as_posix() for p in onair_web.STATIC.rglob('*')
                     if p.suffix in ('.css', '.js')}
         self.assertEqual({urlsplit(url).path.removeprefix('/static/') for url in urls}, expected)

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Repeater-Verwaltung · MeshCore OnAir</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/admin/style.css">
+  <script src="/static/admin/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>MeshCore <span>OnAir</span></h1>
+  <a href="/">Öffentliche Ansicht</a>
+  <button id="theme-toggle" type="button" aria-pressed="false">Lightmode</button>
+  <button id="admin-logout" type="button">Abmelden</button>
+</header>
+<main class="admin">
+  <div class="admin-workspace">
+    <section class="archive admin-list" aria-labelledby="admin-title">
+      <h2 id="admin-title">Repeater-Verwaltung</h2>
+      <form id="admin-search">
+        <label>Name oder vollständiger Public Key
+          <input id="admin-query" type="search" maxlength="200" autocomplete="off">
+        </label>
+        <button type="submit">Suchen</button>
+      </form>
+      <p id="admin-list-status" role="status"></p>
+      <div class="admin-table">
+        <table>
+          <thead><tr><th scope="col">Repeater / Public Key</th><th scope="col">Letzter RX-ADVERT</th>
+            <th scope="col">Aktuell wirksamer Standort</th><th scope="col">Ignore</th></tr></thead>
+          <tbody id="admin-results"></tbody>
+        </table>
+      </div>
+      <button id="admin-more" type="button" hidden>Weitere Repeater</button>
+    </section>
+    <section id="admin-detail" class="archive admin-detail" aria-labelledby="admin-detail-title" hidden>
+      <h2 id="admin-detail-title" tabindex="-1"></h2>
+      <code id="admin-key"></code>
+      <dl class="admin-positions">
+        <div><dt>Letzter gültiger RX-ADVERT</dt><dd id="admin-advert-time"></dd></div>
+        <div><dt>Ursprünglicher ADVERT-Standort</dt><dd id="admin-original"></dd></div>
+        <div id="admin-reference-row" hidden><dt>Manuelle Referenz aus dem Altbestand</dt>
+          <dd id="admin-reference"></dd></div>
+        <div><dt>Aktuell wirksamer Standort</dt><dd id="admin-effective"></dd></div>
+      </dl>
+      <form id="admin-edit">
+        <fieldset id="admin-fields">
+          <legend>Verwaltungseinstellungen</legend>
+          <label class="admin-check"><input id="admin-ignore" type="checkbox"> Öffentlich ausblenden (Ignore)</label>
+          <label class="admin-check"><input id="admin-override" type="checkbox"> Standort überschreiben</label>
+          <fieldset id="admin-position-fields" hidden disabled>
+            <legend>Standortüberschreibung</legend>
+            <div class="admin-coordinate-fields">
+              <label>Breitengrad <input id="admin-latitude" type="number" min="-90" max="90" step="any" required></label>
+              <label>Längengrad <input id="admin-longitude" type="number" min="-180" max="180" step="any" required></label>
+            </div>
+            <label>Gültig ab (UTC, leer für die gesamte Historie)
+              <input id="admin-valid-from" type="datetime-local" step="0.001">
+            </label>
+            <label class="admin-check"><input id="admin-approximate" type="checkbox"> Ungefähre Position</label>
+          </fieldset>
+          <label>Interne Notiz <textarea id="admin-note" rows="5" maxlength="4096"></textarea></label>
+          <div class="admin-actions">
+            <button id="admin-review" type="submit">Änderungen prüfen</button>
+            <button id="admin-reload" type="button">Aktuellen Stand laden</button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="admin-edit-status" role="status"></p>
+    </section>
+  </div>
+  <dialog id="admin-confirmation" aria-labelledby="admin-confirmation-title">
+    <h2 id="admin-confirmation-title">Änderungen bestätigen</h2>
+    <p id="admin-confirmation-name"></p>
+    <dl id="admin-changes"></dl>
+    <p id="admin-confirmation-status" role="status"></p>
+    <div class="admin-actions">
+      <button id="admin-back" type="button" autofocus>Zurück zur Bearbeitung</button>
+      <button id="admin-save" type="button">Änderungen speichern</button>
+    </div>
+  </dialog>
+</main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+.admin { max-width: 1600px; margin-inline: auto; }
+.admin-workspace { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+.admin-detail { border-inline-start: 1px solid var(--border); background: var(--surface); }
+.admin-login { max-width: 600px; }
+.admin-list, .admin-detail { min-width: 0; }
+.admin-table { overflow-x: auto; margin-block: 8px 12px; }
+.admin-table td { vertical-align: top; white-space: normal; }
+.admin-table th { white-space: normal; }
+.admin-table td:first-child { min-width: 180px; }
+.admin-table td button { margin-bottom: 4px; }
+.admin code { overflow-wrap: anywhere; color: var(--code); }
+.admin-table code { display: block; }
+.admin #admin-query { width: min(64ch, 70vw); max-width: 100%; }
+.admin-positions, .admin fieldset { border: 1px solid var(--border); padding: 12px; }
+.admin fieldset { min-width: 0; width: 100%; }
+.admin fieldset > label, .admin fieldset > fieldset, .admin .admin-actions { margin-block-start: 10px; }
+.admin dt { color: var(--secondary); }
+.admin dd { margin: 3px 0 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin .admin-check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.admin-coordinate-fields, .admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.admin input[type=number] { width: 14ch; }
+.admin textarea { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--control-border);
+  padding: 6px; width: 100%; resize: vertical; }
+.admin dialog { border: 1px solid var(--control-border); color: var(--fg); background: var(--surface);
+  max-width: min(680px, calc(100vw - 24px)); width: 100%; max-height: calc(100vh - 24px); padding: 18px; }
+.admin dialog::backdrop { background: #0009; }
+.admin [data-error=true] { color: var(--warning); }
+@media (max-width: 900px) {
+  .admin-workspace { grid-template-columns: minmax(0, 1fr); }
+  .admin-detail { border-inline-start: 0; }
+}

@@ -1,5 +1,22 @@
 # Projektstand
 
+## Administrative Repeater-Verwaltung, Sprint 3
+
+Stand 28.11.2026. Unter `/admin` steht die standardmäßig deaktivierte
+Repeater-Verwaltung im OnAir-Design bereit. Die Suche unterstützt Namen
+und vollständige Public Keys. Die Detailansicht zeigt ursprüngliche
+ADVERT-Koordinaten und den aktuell wirksamen Standort. Änderungen werden
+serverseitig geprüft, mit Vorher-/Nachher-Werten bestätigt und in einer
+kurzen SQLite-Transaktion mit Revisionsprüfung gespeichert.
+
+Der Zugang erfordert HTTPS, ein explizit freigegebenes Client-Netz und
+eine serverseitige Admin-Sitzung. 285 Python-Tests, 19 Deno-Skripte und der
+Chromium-Test über HTTPS bestanden. Der Browsertest prüft Anmeldung,
+Bearbeitung, Bestätigung, Ignore, Mobilansicht und Abmeldung.
+Sprint 4 ergänzt historische Auswirkungszahlen, Audit und gezielte
+Cache-Invalidierung am Schreibpfad.
+[Betrieb und Sicherheitsprüfung](docs/repeater-admin.md#sprint-3--administrationszugang-und-bedienung)
+
 ## Administrative Repeater-Verwaltung, Sprint 2
 
 Stand 28.11.2026. Die öffentlichen REST-Routen, der Live-WebSocket und

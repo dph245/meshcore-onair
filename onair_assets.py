@@ -13,6 +13,10 @@ ASSET_LINK = re.compile(r'''\b(?:src|href)=(['"])(/static/[^'"<>]+\.(?:css|js)(?
 
 
 def render_index(directory: Path) -> str:
+    return render_page(directory / 'index.html', directory)
+
+
+def render_page(page: Path, directory: Path) -> str:
     directory = directory.resolve()
 
     def version_link(match):
@@ -26,7 +30,7 @@ def render_index(directory: Path) -> str:
         versioned = urlunsplit(('', '', url.path, urlencode(query), url.fragment))
         return match[0].replace(match[2], versioned)
 
-    return ASSET_LINK.sub(version_link, (directory / 'index.html').read_text(encoding='utf-8'))
+    return ASSET_LINK.sub(version_link, page.read_text(encoding='utf-8'))
 
 
 def index_response(directory: Path) -> HTMLResponse:

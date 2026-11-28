@@ -2,6 +2,7 @@
 import asyncio
 from gzip import compress
 import json
+import logging
 import sqlite3
 from collections import OrderedDict, deque
 from datetime import datetime
@@ -17,6 +18,8 @@ from typing import Literal
 from fastapi import Request, FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
 import onair_mqtt
 import onair_channels
+from onair_admin import router as admin_router
+from onair_admin_auth import AdminAuth, AdminBoundary
 from onair_archive import Archive
 from onair_replay import ReplayLimitError
 from onair_distance import AnalysisLimitError, MAX_PAIR_RECEPTIONS
@@ -330,6 +333,11 @@ class Dashboard:
 
 @asynccontextmanager
 async def lifespan(app):
+    try:
+        app.state.admin_auth = AdminAuth.from_env()
+    except (OSError, ValueError):
+        logging.error('OnAir-Administration deaktiviert. HTTPS-Origin, Zugangsnetze und Verifier prüfen.')
+        app.state.admin_auth = None
     archive = Archive()
     app.state.archive = archive
     onair_mqtt.learned_alias = archive.resolve
@@ -364,6 +372,7 @@ async def lifespan(app):
         pump = asyncio.create_task(dashboard.pump())
         yield
     finally:
+        app.state.admin_auth = None
         try:
             if client is not None:
                 client.disconnect()
@@ -400,6 +409,8 @@ class PublicApiCache:
 
 app = FastAPI(title="MeshCore OnAir", lifespan=lifespan)
 app.add_middleware(PublicApiCache)
+app.add_middleware(AdminBoundary)
+app.include_router(admin_router)
 app.mount("/static", VersionedStaticFiles(directory=STATIC), name="static")
 
 
