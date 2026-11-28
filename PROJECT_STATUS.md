@@ -1,5 +1,28 @@
 # Projektstand
 
+## Administrative Repeater-Verwaltung, Sprint 5
+
+Stand 28.11.2026. Die technische Abnahme auf dem lokalen
+Entwicklungsstand schließt die Filterlücke für Observer-IDs mit
+Rand-Leerzeichen und entfernt Admin-Zielpfade aus den
+Uvicorn-Zugriffslogs. Der lokale HTTPS-Browsertest deckt Ignore,
+Freigabe, Audit, datierte Positionen auf öffentlichen Karten und
+Abmeldung ab.
+
+Auf einer Kopie von 2.747.435 Paketen sind Migration, fortgesetzter
+Backfill und Rollback geprüft. Unter simulierter Paketlast wurden
+385 von 385 Paketen gespeichert. Die 24 gleichzeitig ausgeführten
+Admin-Schreibtransaktionen mit Audit lagen bei 9,15 ms im Median
+und 17,61 ms bei p95. Dabei wurde kein `SQLITE_BUSY` beobachtet.
+
+Für eine Produktivfreigabe sind die Abnahme auf einem aktuellen
+Produktionssnapshot mit über vier Millionen Paketen, die Prüfung der
+nginx-/WireGuard-Trennung und die Bestätigung einer korrigierten
+SQLite-Laufzeit im Zielimage offen. Der [Abnahmebericht mit
+Betriebsanleitung](docs/repeater-admin.md#sprint-5--technische-abnahme-und-betriebsübergabe)
+enthält die Befunde sowie die Schritte für Backup, Deployment und
+Rollback.
+
 ## Administrative Repeater-Verwaltung, Sprint 4
 
 Stand 28.11.2026. Die Admin-Vorschau zählt betroffene historische

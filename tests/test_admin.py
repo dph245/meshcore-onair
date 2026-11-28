@@ -100,11 +100,23 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         return cookie, decode(state)['csrf_token']
 
     async def test_default_off_and_network_gate_do_not_change_public_routes(self):
+        detail = f'/api/admin/repeaters/{MOVED}'
+        routes = (
+            ('/admin', 'GET'), ('/admin/login', 'GET'), ('/api/admin/login', 'POST'),
+            ('/api/admin/session', 'GET'), ('/api/admin/logout', 'POST'),
+            ('/api/admin/repeaters', 'GET'), (detail, 'GET'), (detail + '/audit', 'GET'),
+            (detail + '/preview', 'POST'), (detail, 'PUT'),
+        )
         with patch.object(app.state, 'admin_auth', None):
-            for path, method in (('/admin', 'GET'), ('/admin/login', 'GET'),
-                                 ('/api/admin/login', 'POST'), ('/api/admin/repeaters', 'GET'),
-                                 (f'/api/admin/repeaters/{MOVED}', 'PUT')):
+            for path, method in routes:
                 self.assertEqual((await request(path, method=method))[0], 404)
+        for path, method in routes:
+            with self.subTest(path=path, method=method):
+                self.assertEqual((await request(path, method=method, peer=OUTSIDE))[0], 404)
+                if path == '/admin':
+                    self.assertEqual((await request(path, method=method))[0], 303)
+                elif path not in ('/admin/login', '/api/admin/login'):
+                    self.assertEqual((await request(path, method=method))[0], 401)
         for options in (
             {'peer': OUTSIDE, 'headers': [('x-forwarded-for', WG_CLIENT), ('x-onair-client-ip', WG_CLIENT)]},
             {'scheme': 'http', 'headers': [('x-forwarded-proto', 'https'), ('x-onair-proto', 'https')]},

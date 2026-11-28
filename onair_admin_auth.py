@@ -5,6 +5,7 @@ from getpass import GetPassWarning, getpass
 from hashlib import scrypt, sha256
 import hmac
 from ipaddress import ip_address, ip_network
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ from secrets import token_urlsafe, token_bytes
 import stat
 from threading import BoundedSemaphore, Lock
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import warnings
 
 from starlette.datastructures import MutableHeaders
@@ -27,6 +28,7 @@ LOGIN_INTERVAL = 60
 LOGIN_LIMIT = 5
 PREVIEW_AGE = 5 * 60
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
+ADMIN_LOG_PATH = re.compile(r'/(?:api/)?admin(?:/|$)')
 HEADERS = {
     'Cache-Control': 'no-store',
     'Content-Security-Policy': ("default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -221,11 +223,27 @@ class AdminAuth:
         return signed if token is None else hmac.compare_digest(token, signed)
 
 
+class AdminAccessLogFilter(logging.Filter):
+    """Suppress administrative request targets, including query strings."""
+
+    def filter(self, record):
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5:
+            # Uvicorn emits (client address, method, request target, version, status).
+            target = unquote(str(args[2]).partition('?')[0])
+            return ADMIN_LOG_PATH.search(target) is None
+        return True
+
+
+ADMIN_ACCESS_LOG_FILTER = AdminAccessLogFilter()
+
+
 class AdminBoundary:
     """Default-deny network, transport, session and CSRF gate for the entire namespace."""
 
     def __init__(self, app):
         self.app = app
+        logging.getLogger('uvicorn.access').addFilter(ADMIN_ACCESS_LOG_FILTER)
 
     async def __call__(self, scope, receive, send):
         path = scope.get('path', '')

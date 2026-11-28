@@ -279,6 +279,23 @@ class PublicRepeaterTests(unittest.TestCase):
         self.assertEqual(row['latitude'], NEW_LAT)
         self.assertIsNone(row['last_seen'])
 
+    def test_padded_observer_identity_is_filtered_without_altering_archive(self):
+        self.apply_policy()
+        padded = f' {HIDDEN.upper()} '
+        witness = replace(flood(self.now - 90, (VISIBLE,), origin=padded), origin=HIDDEN_NAME)
+        with self.archive.connect() as db:
+            self.archive._write(db, [witness.to_dict()])
+            self.assertEqual(db.execute('SELECT origin_id FROM packets ORDER BY id DESC LIMIT 1').fetchone()[0], padded)
+        for path, query in (
+            ('/api/archive', {'limit': 100}),
+            ('/api/repeaters', {}),
+            ('/api/repeater-history', {'identity': VISIBLE, 'compact': True}),
+            ('/api/observer-comparison', {}),
+            ('/api/meshlive/replay', {}),
+        ):
+            with self.subTest(path=path):
+                self.assert_private(self.api(path, **query))
+
 
 class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
     async def open_stream(self, dashboard, *, delta=True):
@@ -325,6 +342,7 @@ class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
                 VALUES (?,?,?,1)''', (MOVED, NEW_LAT, NEW_LON))
         dashboard.accept_packet(private)
         dashboard.accept_packet(flood(now, (HIDDEN, VISIBLE)))
+        dashboard.accept_packet(flood(now, (VISIBLE,), origin=f' {HIDDEN.upper()} '))
         dashboard.accept_packet(protected)
         pump = asyncio.create_task(dashboard.pump())
         try:

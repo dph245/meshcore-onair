@@ -3,6 +3,7 @@ import asyncio
 from contextlib import ExitStack, asynccontextmanager, closing, suppress
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address
+import logging
 from pathlib import Path
 from secrets import token_urlsafe
 import socket
@@ -25,6 +26,7 @@ from onair_archive import Archive
 from onair_web import Dashboard, app
 from browser_meshlive import TILE
 from test_public_repeater_policy import MOVED, MOVED_SIGNER, OLD_LAT, OLD_LON, VISIBLE, VISIBLE_SIGNER, signed_advert
+from test_trace import reception
 
 
 def certificate(folder):
@@ -48,7 +50,15 @@ def datetime_field(stamp):
     return moment.strftime('%Y-%m-%dT%H:%M:%S' if moment.second else '%Y-%m-%dT%H:%M')
 
 
-def workflow(origin, password, received):
+def record_trace(archive, tag, received):
+    packet = reception(tag=tag, route=MOVED[:8] + VISIBLE[:8], flags=2, snrs=(1, 3), observer=VISIBLE)
+    packet['received_at'] = datetime.fromtimestamp(received, timezone.utc).isoformat()
+    with archive.connect() as db:
+        archive._write(db, [packet])
+        return db.execute('SELECT MAX(id) FROM packets').fetchone()[0]
+
+
+def workflow(origin, password, received, confidential_query, archive, first_trace):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium',
                                      args=['--no-sandbox', '--disable-dev-shm-usage'])
@@ -62,6 +72,7 @@ def workflow(origin, password, received):
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(origin + '/admin')
+        context.request.get(origin + '/admin/login?password=' + confidential_query)
         expect(page).to_have_url(origin + '/admin/login')
         expect(page.locator('#admin-search')).to_have_count(0)
         page.get_by_label('Admin-Passwort').fill('falscher Testwert')
@@ -79,6 +90,33 @@ def workflow(origin, password, received):
         page.get_by_role('button', name='Standortwechsel', exact=True).click()
         expect(page.locator('#admin-original')).to_contain_text(str(OLD_LAT))
         expect(page.locator('#admin-effective')).to_contain_text('ADVERT')
+
+        dialog = page.get_by_role('dialog')
+        ignore = page.get_by_label('Öffentlich ausblenden (Ignore)')
+        ignore.check()
+        page.get_by_role('button', name='Änderungen prüfen').click()
+        expect(dialog).to_contain_text('1 betroffene Messung')
+        expect(dialog).to_contain_text('1 ausgeblendet')
+        with public.expect_navigation(wait_until='load'):
+            page.get_by_role('button', name='Änderungen speichern').click()
+        expect(page.locator('#admin-edit-status')).to_have_text('Änderungen gespeichert.')
+        public.wait_for_function(f"mapMarkers.size === 1 && !mapMarkers.has('{MOVED}')")
+        public.locator('#tab-trace').click()
+        expect(public.locator('#trace-links-status')).to_contain_text('Keine Linkstrecken')
+        page.locator('#admin-audit summary').click()
+        expect(page.locator('#admin-audit-items')).to_contain_text('Ausgeblendet')
+        expect(page.locator('#admin-audit-items')).to_contain_text('local-admin')
+        ignore.uncheck()
+        page.get_by_role('button', name='Änderungen prüfen').click()
+        expect(dialog).to_contain_text('1 neu sichtbar')
+        with public.expect_navigation(wait_until='load'):
+            page.get_by_role('button', name='Änderungen speichern').click()
+        expect(page.locator('#admin-edit-status')).to_have_text('Änderungen gespeichert.')
+        expect(page.locator('#admin-audit-items')).to_contain_text('Freigegeben')
+        expect(public.locator('#trace-links-status')).to_contain_text('1 Linkstrecke')
+        public.locator('#tab-map').click()
+        public.wait_for_function('mapMarkers.size === 2')
+
         page.get_by_label('Standort überschreiben').check()
         page.get_by_label('Breitengrad').fill('53.25')
         page.get_by_label('Längengrad').fill('11.5')
@@ -87,7 +125,6 @@ def workflow(origin, password, received):
         note = 'Mehrzeilige Notiz\n<img src=x> bleibt Text'
         page.get_by_label('Interne Notiz').fill(note)
         page.get_by_role('button', name='Änderungen prüfen').click()
-        dialog = page.get_by_role('dialog')
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text('Aktuell wirksamer Standort')
         expect(dialog).to_contain_text('53.25, 11.5 (ungefähr)')
@@ -111,8 +148,7 @@ def workflow(origin, password, received):
         expect(page.locator('#admin-effective')).to_contain_text('Standortüberschreibung')
         assert moved_node()['latitude'] == 53.25
         expect(public.locator('#tab-map')).to_have_attribute('aria-selected', 'true')
-        public.wait_for_function(f"mapMarkers.get('{MOVED}')?.position[0] === 53.25")
-        page.locator('#admin-audit summary').click()
+        public.wait_for_function(f"(typeof mapMarkers !== 'undefined' && mapMarkers.get('{MOVED}')?.position[0] === 53.25)")
         expect(page.locator('#admin-audit-items')).to_contain_text('local-admin')
         expect(page.locator('#admin-audit-items')).to_contain_text('Standort festgelegt')
         expect(page.locator('#admin-audit-items')).to_contain_text('<img src=x>')
@@ -123,17 +159,28 @@ def workflow(origin, password, received):
         with public.expect_navigation(wait_until='load'):
             page.get_by_role('button', name='Änderungen speichern').click()
         expect(page.locator('#admin-edit-status')).to_have_text('Änderungen gespeichert.')
-        public.wait_for_function(f"mapMarkers.get('{MOVED}')?.position[0] === {OLD_LAT}")
-        public.wait_for_function(f"mapMarkers.get('{MOVED}')?.position[0] === 53.25", timeout=15_000)
+        public.wait_for_function(f"(typeof mapMarkers !== 'undefined' && mapMarkers.get('{MOVED}')?.position[0] === {OLD_LAT})")
+        public.wait_for_function(f"(typeof mapMarkers !== 'undefined' && mapMarkers.get('{MOVED}')?.position[0] === 53.25)", timeout=15_000)
         expect(public.locator('#tab-map')).to_have_attribute('aria-selected', 'true')
+        public.locator('#tab-trace').click()
+        expect(public.locator('#trace-links-status')).to_contain_text('1 Linkstrecke')
+        historical = context.request.get(origin + '/api/trace-links?compact=true').json()['links'][0]
+        pairs = {end['public_key']: point for end, point in zip(historical['endpoints'], historical['positions'])}
+        assert pairs[MOVED]['latitude'] == OLD_LAT
+        recent_trace = record_trace(archive, 63, time.time())
+        public.wait_for_function("""(latitude) => {
+          if (typeof traceMap === 'undefined' || !traceMap) return false;
+          const entries = Object.values(traceMap._layers);
+          return entries.some(layer => layer.getLatLngs?.().some?.(point => point.lat === latitude));
+        }""", arg=53.25, timeout=15_000)
+        for identity, latitude in ((first_trace, OLD_LAT), (recent_trace, 53.25)):
+            measurement = context.request.get(origin + f'/api/trace-measurements/{identity}').json()
+            sender = next(hop for hop in measurement['hops'] if hop['public_key'] == MOVED)
+            assert sender['position']['latitude'] == latitude
+        assert context.request.get(origin + '/api/trace-links?compact=true').json()['summary']['measurements'] == 2
+        assert cookie['value'] not in context.request.get(origin + '/api/map-nodes').text()
         page.set_viewport_size({'width': 390, 'height': 800})
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-        page.get_by_label('Öffentlich ausblenden (Ignore)').check()
-        page.get_by_role('button', name='Änderungen prüfen').click()
-        expect(dialog).to_contain_text('Ausgeblendet (Ignore)')
-        page.get_by_role('button', name='Änderungen speichern').click()
-        expect(page.locator('#admin-effective')).to_contain_text('Ausgeblendet (Ignore)')
-        assert moved_node() is None
         page.get_by_role('button', name='Abmelden').click()
         expect(page).to_have_url(origin + '/admin/login')
         assert not any(value['name'] == COOKIE for value in context.cookies())
@@ -156,11 +203,7 @@ def main():
             archive._write(db, [signed_advert(MOVED_SIGNER, received, 'Standortwechsel', OLD_LAT, OLD_LON).to_dict(),
                                 signed_advert(VISIBLE_SIGNER, received, 'Partner', 52, 10).to_dict()])
         # The other endpoint of the directed sample supplies a mappable link.
-        from test_trace import reception
-        packet = reception(tag=62, route=MOVED[:8] + VISIBLE[:8], flags=2, snrs=(1, 3), observer=VISIBLE)
-        packet['received_at'] = datetime.fromtimestamp(received + 5, timezone.utc).isoformat()
-        with archive.connect() as db:
-            archive._write(db, [packet])
+        first_trace = record_trace(archive, 62, received + 5)
         password = token_urlsafe(26)
         verifier_path = folder / 'verifier'
         write_verifier(verifier_path, password)
@@ -182,9 +225,16 @@ def main():
 
         resources.enter_context(patch.object(app.router, 'lifespan_context', local_lifespan))
         cert, key = certificate(folder)
-        server = uvicorn.Server(uvicorn.Config(app, lifespan='on', loop='asyncio', access_log=False,
+        server = uvicorn.Server(uvicorn.Config(app, lifespan='on', loop='asyncio', access_log=True,
                                                proxy_headers=False, log_level='error',
                                                ssl_certfile=str(cert), ssl_keyfile=str(key)))
+        entries = []
+        class CaptureAccess(logging.Handler):
+            def emit(self, record):
+                entries.append(record.getMessage())
+        logger = logging.getLogger('uvicorn.access')
+        resources.enter_context(patch.object(logger, 'handlers', [CaptureAccess()]))
+        resources.enter_context(patch.object(logger, 'level', logging.INFO))
         worker = Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
         worker.start()
         def stop_server():
@@ -196,8 +246,11 @@ def main():
         while worker.is_alive() and not server.started and time.monotonic() < deadline:
             time.sleep(.02)
         assert server.started, 'HTTPS loopback server failed to start'
-        workflow(origin, password, received)
-    print('Admin Chromium: HTTPS-Cookie, Suche, Standortvergleich, Vorschau, Speichern, Ignore, Mobilansicht und Logout bestanden')
+        secret = token_urlsafe(24)
+        workflow(origin, password, received, secret, archive, first_trace)
+        assert any('/api/map-nodes' in entry for entry in entries)
+        assert not any('/admin/' in entry or password in entry or secret in entry for entry in entries)
+    print('Admin Chromium: HTTPS, Ignore und Freigabe, Audit, TRACE-Historie, geplanter Standort, Logout und Zugriffslogs bestanden')
 
 
 if __name__ == '__main__':

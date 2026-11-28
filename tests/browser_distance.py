@@ -166,6 +166,8 @@ def main():
         page.keyboard.press('ArrowRight')
         expect(page.locator('#tab-rf-neighbors')).to_be_focused()
         page.keyboard.press('ArrowRight')
+        expect(page.locator('#tab-prefix-explorer')).to_be_focused()
+        page.keyboard.press('ArrowRight')
         expect(page.locator('#tab-dx')).to_be_focused()
         expect(page.locator('#panel-dx')).to_be_visible()
         expect(page.locator('#distance-status')).to_contain_text('107 Einzelbelege')

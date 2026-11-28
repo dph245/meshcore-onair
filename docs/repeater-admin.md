@@ -366,3 +366,388 @@ Wandzeit. Bei wartenden MQTT-Paketen hat deren Verarbeitung Vorrang.
 Sprint 5 umfasst die abschließende Datenschutz- und Performance-Abnahme
 einschließlich der in Sprint 2 dokumentierten Restgrenzen sowie die
 Deployment-Vorbereitung.
+
+## Sprint 5 · Technische Abnahme und Betriebsübergabe
+
+Die lokale Abnahme baut auf `e3abe86` auf. Der Product Owner hat
+bestätigt, dass Produktionssnapshot und Netzkonfiguration ausschließlich
+auf dem produktiven OVH-VPS liegen. Die lokale Archivkopie enthält rund
+2,75 Mio. Pakete. Damit bleiben die Prüfungen am Produktionssnapshot mit
+über vier Mio. Paketen, an der tatsächlichen VPS-Konfiguration und von
+einem externen Internetanschluss offen. Für die lokale Abnahme wird kein
+Produktivsystem angesprochen.
+
+### Datenschutz und Sicherheitsbefund
+
+| Pfade | Prüfung und erwartete Schutzwirkung |
+| --- | --- |
+| Archivsuche, Rohdarstellung, Live-Liste, beide WebSocket-Formate und Replay | Gesperrte Identitäten und zuordenbare Hops werden vor Ausgabe gefiltert. Signierte ADVERT-Bytes, Hex-Payload und Originalsignatur bleiben bei einem wirksamen Standortoverride im Archiv. Gepufferte WebSocket-Daten werden nach Revisionswechsel ersetzt. |
+| Nodes, Karten, MeshLive-Bootstrap, Prefix Explorer, Nachbarschaft, Routen und DX | Prüfung auf Identitäten, Kollisionsmetadaten und abgeleitete Distanzen. Die interne Präfixauflösung kennt die vollständige Kandidatenmenge. Ein zulässiger längerer Präfix kann weiterhin kartierbar sein. |
+| TRACE-Auflistung, Gruppen, Verlauf, Linkaggregate und Messungsdetails | Unterdrückte Messungen fehlen auch in daraus abgeleiteten Zählern. Ein Hop ohne SNR und verdeckte Observer werden berücksichtigt. Die Position richtet sich nach der Ereigniszeit. |
+| Repeater-Historie, Observer-Vergleich, Discovery und RF-Reports | Prüfung der Roh-IDs, Antworten, Aliase und Nachbarzahlen. Die Korrektur in Sprint 5 erfasst Observer-IDs mit Rand-Leerzeichen in den öffentlichen Filtern, während die Archivbytes erhalten bleiben. |
+| Öffentliche HTML- und statische Dateien, API-Schema, Kanalliste, Archivstatistik | Das API-Schema enthält keine Admin-Routen. Öffentlich ausgelieferte UI-Assets enthalten weder gespeicherte Notizen noch Auditdaten. Globale Archivstatistiken bleiben als Betriebsmetriken sichtbar. |
+| Admin-Routen | Geschütztes HTTPS- und Client-Netz, deaktivierter Zugang, fehlende oder fremde Sitzung, Sitzungsablauf und -rotation, Loginbegrenzung, CSRF, manipulierte Proxy-Header, ungültige Bestätigung, parallele Änderungen und Audit-Rollback geprüft. |
+| Zugangsdaten und Logs | Passwort im POST-Body, Sitzungskennzeichen im `Secure`/`HttpOnly`/`SameSite=Strict`-Cookie. Uvicorn unterdrückt Admin-Access-Logzeilen komplett, einschließlich URL-Parameter und kodierter Admin-Pfade. Der Loopback-Browsertest prüft, dass ein markierter Query-Wert im Admin-Pfad fehlt und öffentliche Zugriffslogs weiter funktionieren. Die tatsächliche VPS-Proxy-Protokollierung bleibt offen. |
+
+**Verbleibende Risiken.** Freitext sowie unbekannte und verschlüsselte
+Nutzdaten können Angaben enthalten, die der Protokolldecoder keiner
+Identität zuordnen kann. Die Verbindung aus Zählern sichtbarer Paare,
+öffentlicher Empfangszeit und unabhängigen Funkbeobachtungen kann
+Rückschlüsse erlauben. Eine Kollision kann am bereits öffentlichen
+Präfix einer sichtbaren Station erkennbar sein. Datiert erlaubte
+Standortbelege vor Gültigkeitsbeginn bleiben öffentlich. Bereits
+ausgelieferte oder von Dritten gespeicherte Daten bleiben außerhalb
+der Kontrolle von OnAir. Die Beurteilung externer Proxys, Caches und
+anderer MQTT-Subscriber bleibt Teil der VPS-Abnahme.
+
+Das Audit ordnet Änderungen dem eingerichteten Admin-Konto
+`local-admin` zu. Wenn mehrere Personen denselben Verifier
+verwenden, lässt sich die einzelne Person anhand des Audits allein
+nicht bestimmen. Sitzungen und Anmeldezähler werden im Prozess
+gehalten. Ein Neustart beendet laufende Admin-Sitzungen und setzt
+die Anmeldezähler zurück.
+
+**SQLite-Laufzeit als eigener Freigabepunkt.** Das lokale Python verwendet
+SQLite 3.46.1 aus `libsqlite3-0 3.46.1-7+deb13u2`; für dieses Paket
+liegt hier kein Nachweis einer Korrektur des dokumentierten WAL-Reset-
+Fehlers vor. OnAir verwendet WAL mit mehreren Verbindungen, daher ist
+ein erfolgreicher Testlauf kein Nachweis gegen diesen seltenen Fehler.
+Vor Freigabe muss das tatsächlich eingesetzte Image eine korrigierte
+Laufzeit ausweisen. SQLite nennt 3.51.3 oder neuer sowie korrigierte
+Rückportierungen. [SQLite WAL-Reset](https://sqlite.org/wal.html#the_wal_reset_bug)
+
+### Reproduzierbare Abnahme auf einer Kopie
+
+Die folgenden Befehle gehören auf einen freigegebenen Testhost oder in
+eine separate isolierte Testumgebung. Der erste Pfad bezeichnet einen
+konsistenten SQLite-Snapshot. Der Scratch-Pfad muss lokal sein und
+mindestens die dreifache Archivgröße frei haben.
+
+```bash
+umask 077
+.venv/bin/python tools/accept_repeater_admin.py "$SNAPSHOT_DB" --scratch "$SCRATCH_DIR" \
+  --repeats 12 --load-seconds 14 > "$REPORT_JSON"
+.venv/bin/python -m unittest discover -s tests -v
+for f in tests/test_*_ui.js; do deno run --allow-read=static "$f" || exit 1; done
+for f in tests/browser_*.py; do .venv/bin/python "$f" || exit 1; done
+```
+
+Der Probelauf öffnet die Quelle lesend, stellt getrennte Datenbanken her,
+misst Schemawechsel, Backfill, Abfragen, Änderungen und lokalen Schreibstau
+und erprobt anschließend die Wiederherstellung der Ausgangsversion.
+Durchgespielte Änderungen bleiben in den temporären Kopien. Die Schreiblast
+nutzt den regulären Archiv-Queue- und SQLite-Pfad mit lokalen Paketvorlagen
+und Bursts. Broker-Verbindung, Netzlatenz und VPS-I/O werden dadurch nicht
+gemessen. Der Browser-Gesamttest nutzt lokales HTTPS, eine Admin-Sitzung,
+Ignore samt Freigabe, Audit, historische TRACE-Aggregate und die
+automatische Aktualisierung der offenen Karte ab Gültigkeitsbeginn. Auf
+derselben TRACE-Karte überprüft er die neue Geometrie und vergleicht die
+ereigniszeitlichen Positionen einer älteren und einer neuen Messung.
+
+Die Regression umfasst 291 Python-Tests, 18 Deno-Skripte und
+18 Chromium-Skripte. Bei der Browser-Abnahme wurden die erwartete
+Tastaturreihenfolge mit Prefix Explorer und die Liste öffentlicher
+MeshLive-Assets aktualisiert. Das Layout der Kartensteuerung im
+mobilen Querformat wurde für die seitlichen Safe Areas korrigiert.
+Compose wurde mit der Beispielkonfiguration aufgelöst.
+
+### Lokale Messungen auf dem vollständigen Entwicklungsarchiv
+
+Die konsistente Schema-18-Kopie enthielt 2.747.435 Pakete, 3.637
+TRACE-Messungen und 10.816 TRACE-Empfänge. Die Online-Sicherung dauerte
+12,03 s, die Wiederherstellung in die separate Testdatei 13,15 s.
+`PRAGMA quick_check` dauerte auf der Sicherung 132,61 s und auf der
+migrierten Kopie 152,92 s. Beide Dateien bestanden die Prüfung.
+
+Der erste Archivstart einschließlich Migration auf Schema 19 dauerte
+35,03 ms, die Initialisierung des Dashboards weitere 170,54 ms. Nach
+dem Unterbrechen des Backfills startete das Archiv in 4,39 ms und
+setzte den gespeicherten Fortschritt fort. Vom Neustart bis zum
+Abschluss vergingen 11,06 s einschließlich Pausen des Archiv-Writers.
+Die 13.491 Einträge und die erfassten Index-/Verwaltungsstrukturen
+belegten 1.257.472 Byte (1,20 MiB). Die Datenbankdatei wuchs nach
+Backfill und Schreiblast um 2.572.288 Byte (2,45 MiB).
+
+| Vorgang | n | Median (ms) | p95 (ms) | Maximum (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Backfill-Batch | 108 | 2,56 | 10,13 | 49,28 |
+| TRACE-Gesamtübersicht, kalter Positionscache | 12 | 296,66 | 2.000,45 | 2.000,45 |
+| TRACE-Gesamtübersicht, warmer Positionscache | 12 | 40,71 | 54,89 | 54,89 |
+| Repeater-Suche per Name | 12 | 3,29 | 12,95 | 12,95 |
+| Repeater-Suche per vollständigem Key | 12 | 0,09 | 0,15 | 0,15 |
+| Ignore-Vorschau, ohne eingehende Pakete | 12 | 53,01 | 287,68 | 287,68 |
+| Standortvorschau, ohne eingehende Pakete | 12 | 53,20 | 61,94 | 61,94 |
+| Sperrwartezeit, ohne eingehende Pakete | 24 | 0,02 | 0,03 | 0,03 |
+| Schreiben und Audit-Commit, ohne eingehende Pakete | 24 | 12,59 | 16,87 | 16,96 |
+| Cache-Neuberechnung für Nachbarn und TRACE, ohne eingehende Pakete | 24 | 558,86 | 650,87 | 1.102,97 |
+| Ignore-Vorschau, simulierte Paketlast | 12 | 86,38 | 142,56 | 142,56 |
+| Standortvorschau, simulierte Paketlast | 12 | 53,94 | 127,93 | 127,93 |
+| Sperrwartezeit, simulierte Paketlast | 24 | 0,02 | 0,03 | 0,03 |
+| Schreiben und Audit-Commit, simulierte Paketlast | 24 | 9,15 | 17,61 | 20,25 |
+| Cache-Neuberechnung für Nachbarn und TRACE, simulierte Paketlast | 24 | 553,75 | 646,14 | 661,08 |
+| Simulierte Paketannahme, Archiv-Schreibbatch | 51 | 18,28 | 406,65 | 425,06 |
+
+Kalt bezeichnet einen leeren OnAir-Positionscache bei regulärem
+Betriebssystem-Dateicache. Gemessen wurde im Backend. Bei zwölf
+Messwerten entspricht p95 nach aufgerundetem Rang dem Maximum.
+Start, Wiederherstellung und Backfill-Wandzeit wurden je einmal
+gemessen.
+
+Für den gesamten Probelauf mehr Zeit als für die reine Kopie
+einplanen. Das ursprünglich angesetzte äußere Limit von 420 s
+musste für die letzte Integritätsprüfung geöffnet werden. Das
+vollständige Ergebnis enthält alle drei Integritätsprüfungen.
+
+In 14 s simulierter Paketannahme wurden alle 385 Pakete gespeichert.
+WAL-Spitze 4.721.552 Byte (4,50 MiB). Die 48 administrativen
+Transaktionen wurden erfolgreich einschließlich Audit abgeschlossen.
+Neun Vorschauen mussten unter Last wegen geänderter Empfangsevidenz
+neu berechnet werden. In den beobachteten Admin- und Writer-Batches
+trat kein `SQLITE_BUSY` auf. Die langen kalten TRACE-Abfragen und
+Writer-Batches im oberen Latenzbereich sind bei der VPS-Abnahme
+erneut zu messen.
+
+SQLite suchte TRACE-Kandidaten über den Primärschlüssel von
+`trace_repeater_ref` nach Token und deduplizierte mit einem temporären
+B-Baum. Das maximale ADVERT verwendete den abdeckenden Index
+`packets_kind_id`, die Standortzeitachse `packets_advert_key_received`
+mit einer virtuellen Tabelle für die übergebenen Keys und das Audit
+`repeater_admin_audit_key` für Key und Cursor. Keiner dieser Pläne
+scannt die Pakettabelle vollständig.
+
+Die Rücksicherung des Vorabstands in eine dritte Datei dauerte 12,76 s.
+`quick_check` war nach 120,54 s erfolgreich. Schema 18, Paketanzahl,
+höchste Paket-ID und beide TRACE-Zähler entsprachen der Sicherung.
+Der Test eines absichtlich fehlgeschlagenen Audit-Eintrags bestätigte
+den gemeinsamen Rollback von Einstellung, öffentlicher Revision und
+Audit. Die tatsächliche Wiederinbetriebnahme des bisherigen Images
+und das Zeitfenster für den Rückschwenk sind auf der Zielplattform zu
+prüfen.
+
+### Vergleich mit Sprint 4 auf derselben lokalen Datengrundlage
+
+Für den Vergleich wurden TRACE-Projektion und 246.215 ADVERTs aus
+derselben Archivkopie verwendet (letzte Paket-ID 2.747.435,
+3.637 TRACE-Messungen). Pro Einstellung jeweils 12 warme Wiederholungen.
+Die erste Vorschau pro Aktion reagiert auf Dateisystemcache und
+Hintergrundlast und lässt sich mit einer Einzelmessung nur eingeschränkt
+vergleichen.
+
+| Operation | `e3abe86` | Sprint 5 |
+| --- | ---: | ---: |
+| Ignore-Vorschau, warmer Median | 49,69 ms | 46,98 ms |
+| Standortvorschau, warmer Median | 41,88 ms | 43,19 ms |
+| Ignore, Schreibtransaktion mit Audit, Median | 1,97 ms | 1,70 ms |
+| Standort, Schreibtransaktion mit Audit, Median | 1,92 ms | 1,72 ms |
+| Backfill-Batch, Median von 109 Batches | 1,94 ms | 1,88 ms |
+
+Beide Stände indexierten 13.491 Referenzen mit gleichem Speicherbedarf.
+Die Ignore-Vorschau ermittelte jeweils 2.625 ausgeblendete Messungen und
+1.531 entfallende Samples. Die Standortvorschau ermittelte jeweils
+257 betroffene Messungen und 149 Samples mit neuer Geometrie. Die
+Indexpläne für TRACE-Kandidaten und maximales ADVERT waren identisch.
+Für einen vollständigen Vergleich in der Zielumgebung den Probelauf
+gegen denselben unveränderten Snapshot wiederholen. Mit
+`--code "$BASELINE_CHECKOUT"` lassen sich Archiv und Abfragen aus
+einem separaten Checkout von `e3abe86` laden. Kalte und warme
+Messreihen mit identischen Bedingungen erfassen.
+
+### Konkrete Deployment-Vorbereitung auf dem VPS
+
+1. Product-Owner-Freigabe für den konkreten Commit und das Image einholen.
+   Den bisherigen Image-Digest, die Konfiguration, das Zeitfenster,
+   freien Plattenplatz und die SQLite-Laufzeit festhalten. Für ein
+   Container-Image lässt sich die eingebundene Bibliothek mit
+   `docker run --rm --network none --entrypoint python "$CANDIDATE_IMAGE" -c 'import sqlite3; print(sqlite3.sqlite_version)'`
+   ohne Datenbank-Mount prüfen. Einen nachgewiesenen SQLite-Fix und
+   einen separat bestandenen Restore-Test als Freigabebedingung festhalten.
+2. Einen konsistenten Backupstand erzeugen und auf einem getrennten
+   Pfad wiederherstellen. Snapshot anhand von Integritätsprüfung,
+   Schema-Version, Paketanzahl und letzter Paket-ID vergleichen. Den
+   Backupstand mit Zugriffsschutz und Zeitmarke aufbewahren. [SQLite Online Backup API](https://sqlite.org/backup.html)
+3. Die öffentliche Erreichbarkeit des Backend-Ports unterbinden. Mit
+   nginx auf demselben Host ist `ONAIR_HTTP_BIND=127.0.0.1` vorgesehen.
+   Docker-, Host- und OVH-Firewall gemeinsam prüfen, auch IPv6. Im
+   ersten Starttest `ONAIR_ADMIN_ENABLED=false` setzen. Erwartet
+   werden öffentliche Lesezugriffe und WebSocket, HTTP 404 für
+   Admin-Pfade und ein abschließbarer TRACE-Backfill.
+4. Am WireGuard-Interface nur den HTTPS-Listener für die private
+   Admin-Origin freigeben. Pro berechtigtem Peer eine genaue Tunnel-IP
+   mit `AllowedIPs` konfigurieren und dieselben Adressen in
+   `ONAIR_ADMIN_CIDRS` freigeben. Die Firewall erlaubt TCP 443 zur
+   privaten Adresse ausschließlich über `wg0`, auch wenn eine Route
+   zu dieser Adresse aus anderen Netzen existiert. Der öffentliche
+   UDP-Port bleibt dem WireGuard-Protokoll vorbehalten.
+   Mit `wg show wg0 allowed-ips`, `ip -br addr show dev wg0`
+   und der aktiven Firewall-Konfiguration prüfen. Schlüsseldateien
+   und vollständige Konfigurationsdumps in der Betriebsumgebung belassen.
+   [WireGuard Quick Start](https://www.wireguard.com/quickstart/)
+5. nginx-Konfiguration in der Zielumgebung mit `nginx -t` prüfen.
+   Der öffentliche TLS-VHost verwendet das folgende Sperrmuster.
+   Der private TLS-VHost bindet ausschließlich an die WireGuard-IP,
+   z. B. `listen 10.81.0.1:443 ssl;` mit gültigem Zertifikat für den
+   Admin-Namen. Das Beispiel ist in die vorhandenen VHosts und
+   Firewallregeln einzupassen. [nginx Proxy-Modul](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+
+```nginx
+# Im http-Kontext. Öffentliche und private VHosts verwenden denselben lokalen Upstream.
+map $http_upgrade $onair_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+upstream onair_backend { server 127.0.0.1:8083; }
+
+# Im öffentlichen TLS-VHost. Spezifische Regeln auch für den nackten Pfad.
+location = /admin       { access_log off; return 404; }
+location ^~ /admin/     { access_log off; return 404; }
+location = /api/admin   { access_log off; return 404; }
+location ^~ /api/admin/ { access_log off; return 404; }
+location / {
+    proxy_pass http://onair_backend;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-OnAir-Client-IP "";
+    proxy_set_header X-OnAir-Proto "";
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $onair_connection_upgrade;
+}
+
+# Im privaten TLS-VHost. Zulässige Tunnel-IP(s) konkret eintragen.
+location / {
+    allow 10.81.0.2;
+    deny all;
+    access_log off;
+    proxy_pass http://onair_backend;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-OnAir-Client-IP $remote_addr;
+    proxy_set_header X-OnAir-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $onair_connection_upgrade;
+    proxy_cache off;
+    client_max_body_size 32k;
+    client_body_buffer_size 32k;
+}
+```
+
+6. `ONAIR_ADMIN_TRUSTED_PROXY` auf die tatsächliche Socket-Adresse
+   des nginx-Upstreams setzen. Host und Container können hier
+   unterschiedliche Adressen sehen. Für Uvicorn `--no-proxy-headers`
+   beibehalten. Den Verifier außerhalb des Repositories erzeugen und
+   schreibgeschützt nach `/run/onair/admin-verifier` mounten. Beim
+   Standard-Image benötigt UID 10001 Lesezugriff auf die Datei im
+   Modus `0600`. `ONAIR_ADMIN_VERIFIER_FILE` auf den Container-Pfad
+   setzen. Die Anwendung nimmt Admin-Anfragen
+   erst mit explizitem `ONAIR_ADMIN_ENABLED=true` an. In der privaten
+   Origin auf Debug-Logging und das Protokollieren von Headern und
+   Request-Bodies verzichten.
+7. Von außerhalb WireGuard öffentlich `/admin`, `/admin/login`,
+   `/api/admin/repeaters` und `/api/admin/session` prüfen. Auch
+   gefälschte Forwarded- und OnAir-Header dürfen diese Pfade nicht
+   erreichbar machen. Gegen die öffentliche Adresse auch den
+   Admin-Hostnamen als SNI/Host prüfen. Über WireGuard müssen der
+   Login und der durchgespielte Workflow erreichbar sein. Testwerte
+   im Zugriffslog suchen, ohne echte Passwörter, Cookies oder
+   CSRF-Token in die Probe oder Ausgabe zu übernehmen.
+8. Nach Start Paketannahme, Warteschlange, Drop-Zähler, SQLite-Fehler,
+   WAL-Wachstum, Backfill und Latenzen beobachten. Die Admin-Routen
+   bleiben bei auffälligem Verhalten am privaten VHost gesperrt.
+   Die Produktivabnahme protokolliert die tatsächlichen Ergebnisse
+   getrennt vom lokalen Probelauf.
+
+Für Compose ein privates Override zur Auswahl des geprüften Images und
+zum Einbinden des Verifiers verwenden. Das Verifier-Verzeichnis und das
+Override bleiben auf dem Betriebsrechner.
+
+```yaml
+services:
+  onair:
+    image: ${ONAIR_IMAGE:?geprüfte Image-Referenz setzen}
+    volumes:
+      - type: bind
+        source: ${ONAIR_ADMIN_VERIFIER_HOST_FILE:?privaten Verifier-Pfad setzen}
+        target: /run/onair/admin-verifier
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+Mit dem Betriebs-`.env` und dem Override zuerst
+`docker compose -f compose.yaml -f "$DEPLOY_OVERRIDE" config --quiet`
+prüfen. Den freigegebenen Start bzw. Neustart mit
+`docker compose -f compose.yaml -f "$DEPLOY_OVERRIDE" up -d --no-deps --no-build onair`
+durchführen. Nach einem Wechsel von `ONAIR_ADMIN_ENABLED` denselben
+Befehl mit den aktualisierten Einstellungen verwenden. Die Ausgabe von
+`docker compose config` ohne `--quiet` kann Betriebsgeheimnisse enthalten.
+
+### Backup und Rollback
+
+Für ein separates, zeitgebundenes Backup die SQLite-API im lesenden
+Modus verwenden. Das Beispiel überschreibt keine bestehende Datei.
+Bei laufendem Dienst können die gehaltenen WAL-Seiten vorübergehend
+anwachsen. Den Backup-Lauf überwachen oder den finalen
+Rollback-Snapshot im gestoppten Zustand erstellen.
+[SQLite Backup API](https://sqlite.org/backup.html) · [WAL und Checkpoints](https://sqlite.org/wal.html)
+
+```bash
+umask 077
+python3 - "$SOURCE_DB" "$BACKUP_DB" <<'PY'
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+from time import monotonic
+
+source, dest = map(Path, sys.argv[1:])
+dest.touch(mode=0o600, exist_ok=False)
+deadline = monotonic() + 180
+def limit(_status, _remaining, _total):
+    if monotonic() > deadline:
+        raise TimeoutError("Backup unterbrochen. Teildatei separat behandeln.")
+with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+    src.execute("BEGIN")
+    src.execute("SELECT name FROM sqlite_schema LIMIT 1").fetchone()
+    with closing(sqlite3.connect(dest)) as dst:
+        src.backup(dst, pages=8192, progress=limit, sleep=.05)
+        assert dst.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+        for query in ("PRAGMA user_version", "SELECT count(*), max(id) FROM packets"):
+            print(dst.execute(query).fetchone())
+PY
+```
+
+1. **Schnelle Rücknahme der Admin-Funktion.** Privaten Admin-Zugang
+   im Proxy sperren und OnAir mit `ONAIR_ADMIN_ENABLED=false` und
+   derselben Schema-19-Datenbank neu starten. Die bereits gespeicherten
+   öffentlichen Schutzregeln bleiben wirksam. Öffentliches HTTP,
+   WebSocket und Rohansicht stichprobenartig prüfen.
+2. **Vollständige Rücknahme auf den Prä-Migrationsstand.** Zuerst
+   öffentliche Ausgaben sperren, falls ein älterer Code aktive
+   Schutzregeln nicht durchsetzt. Den OnAir-Writer stoppen. Die
+   aktuelle Datenbank mitsamt möglichem `-wal` und `-shm` gemeinsam
+   in einem separaten, privaten Verzeichnis sichern. So bleiben auch
+   neuere Rohpakete und Auditdaten für die weitere Auswertung erhalten.
+3. Den verifizierten Vorab-Snapshot mit der Backup-API in eine **neue**
+   Datei zurückspielen. Schema-Version, Integritätsprüfung, Paketanzahl
+   und höchste Paket-ID mit dem Vorab-Protokoll vergleichen.
+   Dateieigentümer und Zugriffsrechte für den OnAir-Dienst setzen.
+   Den produktiven Dateipfad bei gestopptem Dienst nur durch die
+   verifizierte Kopie ersetzen. Alte WAL-/SHM-Dateien bleiben beim
+   gesicherten Datenbestand und werden vom zurückgespielten Snapshot
+   getrennt gehalten. Das zuvor dokumentierte Image starten.
+4. Prüfung von MQTT-Annahme, öffentlicher Sichtbarkeit, WebSocket und
+   Datenbestand. Die Rücknahme auf einen älteren Snapshot entfernt seit
+   dessen Zeitpunkt eingegangene Daten aus der laufenden Instanz.
+   Über Abgleich oder Wiederimport aus der gesicherten neueren Datenbank
+   gesondert entscheiden. Öffentliche Routen erst mit den vorgesehenen
+   Schutzregeln wieder freigeben.
+
+### Empfehlung zur Produktivfreigabe
+
+Die lokale Abnahme liefert den Entwicklungsstand zur Sprintabnahme.
+Die Produktivfreigabe bleibt offen, bis das Betriebs-Team den
+Produktionssnapshot mit über vier Millionen Paketen samt Neustart,
+Restore und konkurrierender Paketannahme geprüft hat, die tatsächliche
+nginx-/Firewall-/WireGuard-Trennung intern und extern belegt ist und
+das geplante Image nachweislich eine korrigierte SQLite-Laufzeit
+enthält. Der Product Owner entscheidet anschließend über die
+Freigabe im dokumentierten Wartungsfenster.

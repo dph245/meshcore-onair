@@ -57,7 +57,7 @@ class RepeaterPolicy:
         self._ignored_keys = sorted(self._ignored)
 
     def is_ignored(self, public_key):
-        return bool(public_key and public_key.lower() in self._ignored)
+        return bool(public_key and public_key.strip().lower() in self._ignored)
 
     @property
     def has_ignored(self):
