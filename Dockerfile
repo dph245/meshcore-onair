@@ -53,12 +53,18 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY onair_*.py ./
 COPY static/ ./static/
 COPY admin/ ./admin/
+RUN chmod -R a+rX /app
 
 USER onair:onair
-RUN <<'PY'
-#!/usr/local/bin/python
+RUN python - <<'PY'
+from pathlib import Path
 import sqlite3
 
+from onair_web import app
+
+assert app.title
+assert Path("admin/login.html").read_bytes()
+assert Path("static/admin/app.js").read_bytes()
 assert sqlite3.sqlite_version == "3.54.1"
 with sqlite3.connect(":memory:") as db:
     source_id = "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
