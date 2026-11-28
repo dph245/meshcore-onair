@@ -11,6 +11,9 @@ TRACE prüft Standorte zum Messzeitpunkt. Die Entfernungstoleranz ist mit
 Schema 16 erstellt vor der Migration vorhandener Archive eine SQLite-Sicherung.
 [Datenmodell, Vergleichsbetrieb, Wiederaufbau und lokaler Benchmark](docs/positions-history.md).
 
+Schema 19 ergänzt den Datenspeicher und die zentrale Leseregel für die
+[administrative Repeater-Verwaltung](docs/repeater-admin.md).
+
 ## Start
 
 Python 3.10 oder neuer, im Projektverzeichnis:

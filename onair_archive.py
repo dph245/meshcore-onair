@@ -19,6 +19,7 @@ from onair_rf_neighbors import topic_identity, parse_report
 from onair_prefixes import unique_prefix
 from onair_prefix_explorer import PrefixExplorer
 from onair_map_visibility import MapVisibility
+from onair_repeater_policy import migrate as migrate_repeater_admin
 from onair_repeaters import (record_repeater, repeater_summary, repeater_token,
                              record_repeater_observer, attach_observer_signals)
 from onair_scopes import scope_label
@@ -223,6 +224,8 @@ class Archive:
                     migrate_radio(db)
                 if db.execute('PRAGMA user_version').fetchone()[0] < 18:
                     trace_history.migrate(db)
+                if db.execute('PRAGMA user_version').fetchone()[0] < 19:
+                    migrate_repeater_admin(db)
             self._trace_backfill = trace_history.status(db)
             self._load_names(db)
             self._radio_profiles = current_radio_profiles(db)

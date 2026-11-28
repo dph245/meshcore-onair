@@ -65,6 +65,7 @@ tests/*
 !tests/browser_live_render.py
 
 !tests/test_repeater_history.py
+!tests/test_repeater_policy.py
 !tests/browser_repeater_history.py
 
 !tests/test_map_visibility.py

@@ -1,5 +1,16 @@
 # Projektstand
 
+## Administrative Repeater-Verwaltung, Sprint 1
+
+Stand 28.11.2026. Schema 19 ergänzt `repeater_admin` und die zentrale
+Leseregel für Ignore und datierte Standortüberschreibungen. Die Tests
+prüfen eine atomare Migration von Schema 18, den Erhalt von Rohdaten
+und TRACE-Projektion sowie die Standortauflösung am Gültigkeitsbeginn.
+Die additive Migration benötigt im lokalen Benchmark eine zusätzliche
+SQLite-Seite und bei 4,10 Mio. synthetischen Paketzeilen rund 6 ms im Median.
+Sprint 2 bindet die Leseregel in die öffentlichen Datenpfade ein.
+[Datenmodell, Messung und Abnahmegrenzen](docs/repeater-admin.md)
+
 ## Historische TRACE-Karte mit gemessener SNR
 
 Stand 27.11.2026. Die Linkübersicht startet mit dem gesamten Bestand,
