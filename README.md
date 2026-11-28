@@ -90,8 +90,43 @@ docker compose up -d --build
 Im Browser **http://localhost:8083** öffnen (auf anderen Geräten die IP des
 Docker-Hosts verwenden). `ONAIR_HTTP_PORT` ändert den veröffentlichten Port.
 Der MQTT-Broker muss aus dem Container erreichbar sein; `localhost` bezeichnet
-dort den Container selbst. Für einen Broker auf dem Host dessen LAN-IP verwenden.
+dort den Container selbst. Für den Broker auf demselben Docker-Host
+`ONAIR_MQTT_HOST=host.docker.internal` in `.env` setzen. Compose ordnet
+diesen Namen dem Docker-Host zu. Für andere Broker deren bestehenden
+DNS-Namen oder deren IP verwenden.
 Compose liest `.env`; beim direkten Python-Start die Variablen im Shell-Environment setzen.
+
+### Lokaler MQTT-Broker hinter nftables
+
+Das Compose-Standardnetz verwendet auf Linux die Bridge `br-onair`
+(einstellbar über `ONAIR_DOCKER_BRIDGE`). Der Name bleibt bei
+`docker compose down` und `docker compose up -d --build` stabil.
+Parallele OnAir-Projekte auf demselben Host verwenden unterschiedliche
+Bridge-Namen.
+
+Wenn der Broker auf dem Docker-Host IPv4-MQTT auf Port 1883 annimmt,
+gehört die passende Freigabe vor die abschließende Sperre seiner
+Input-Kette. Eine bestehende Regel für einen automatisch erzeugten
+Namen `br-<Netzwerk-ID>` durch diese Regel ersetzen, mit demselben
+Bridge-Namen wie in Compose.
+
+```nft
+iifname "br-onair" meta nfproto ipv4 tcp dport 1883 accept
+```
+
+Die Regel sowohl in der persistenten Host-Konfiguration als auch in der
+laufenden nftables-Kette ersetzen. Auf dem VPS steht die persistente Regel
+in `/etc/nftables.conf`. In diesen Befehlen `HANDLE` durch die Nummer
+der alten MQTT-Regel aus dem ersten Befehl ersetzen.
+
+```bash
+sudo nft -a list chain inet filter input
+sudo nft 'replace rule inet filter input handle HANDLE iifname "br-onair" meta nfproto ipv4 tcp dport 1883 accept'
+```
+
+Dann das alte Compose-Netz mit `docker compose down` entfernen und
+mit `docker compose up -d --build` neu erstellen. In der Weboberfläche
+MQTT-Verbindung und einen neuen Archiveintrag prüfen.
 
 Mit `ONAIR_SHOW_TX=true` in `.env` erscheinen auch über MQTT gemeldete
 `direction: "tx"`-Pakete in Terminal bzw. Docker-Logs. Aktivierende Werte sind
@@ -108,11 +143,10 @@ Das Image läuft als Benutzer ohne Root-Rechte mit genau einem Uvicorn-Worker.
 Die lokale Datenbank, Kanalschlüssel und `.env` werden nicht ins Image kopiert.
 Zeitstempel im Container verwenden standardmäßig UTC.
 
-SQLite liegt im persistenten Docker-Volume `onair-data` unter `/data/onair.sqlite3`.
-Beim ersten Docker-Start entsteht ein **neues, leeres Archiv**; die vorhandene
-`onair.sqlite3` im Projektverzeichnis wird nicht automatisch übernommen.
-`docker compose down` erhält das Volume; `docker compose down -v` löscht es
-einschließlich des Archivs.
+SQLite liegt auf dem Host unter `./data/onair.sqlite3`. Compose bindet
+`./data` im Container unter `/data` ein. Beim ersten Start mit leerem
+Datenverzeichnis entsteht ein neues Archiv. Ein vollständiger
+Compose-Neustart behält die Archivdatei im Host-Verzeichnis.
 
 ```bash
 docker compose logs -f onair       # Webserver- und MQTT-Ausgabe

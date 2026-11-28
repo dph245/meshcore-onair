@@ -40,6 +40,13 @@
   OnAir-Checkout den freigegebenen Branch per `git pull --ff-only`
   aktualisieren. Compose-Projekt, `.env`, Datenpfad und Proxy-Konfiguration
   beibehalten. Der reguläre Startbefehl ist `docker compose up -d --build`.
+- Beim MQTT-Broker auf demselben Docker-Host in `.env`
+  `ONAIR_MQTT_HOST=host.docker.internal` verwenden. Die vorhandene
+  nftables-Freigabe für den Broker an den festen Linux-Bridge-Namen
+  `br-onair` (oder `ONAIR_DOCKER_BRIDGE`) binden. Nach einem vollständigen
+  `docker compose down` und `docker compose up -d --build` den
+  MQTT-Empfang mit einem neuen Archiveintrag prüfen. HTTP-Health
+  bestätigt den Empfang allein nicht.
 - Wenn das Image oder Datenbankschema vorab geprüft werden muss, die
   laufende Image-ID vor dem Build mit einem separaten Rückfall-Tag
   sichern. `docker compose build onair` bei laufendem Altdienst ausführen.
