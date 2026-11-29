@@ -38,7 +38,7 @@ class PrefixExplorer:
                 manual = [dict(r) for r in db.execute('SELECT * FROM manual_nodes')]
                 # SQL collapses case variants before resolving tokens. No packet JSON scans.
                 receptions = list(db.execute('SELECT lower(token),MAX(last_seen) FROM repeater_receptions GROUP BY lower(token)'))
-            policy = MapVisibility(nodes, manual)
+            visibility = MapVisibility(nodes, manual, policy=admin)
             identities = {}
             for row in nodes:
                 key = row['public_key'].lower()
@@ -64,7 +64,7 @@ class PrefixExplorer:
                     continue
                 seen = [v for v in (row['last_seen'], heard.get(key)) if v is not None]
                 row['last_seen'] = max(seen) if seen else None
-                row['hidden'] = policy.hidden(key)
+                row['hidden'] = visibility.hidden(key)
                 row['ignored'] = admin.is_ignored(key)
                 rows.append(admin.node_position(row, now))
             self.cached = rows, now

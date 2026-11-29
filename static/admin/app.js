@@ -123,6 +123,21 @@
     el('admin-position-fields').disabled = !active;
   }
 
+  function showCollisionPartners(item) {
+    const list = el('admin-collision-partners');
+    list.replaceChildren();
+    el('admin-collisions').hidden = !item.collision_partners.length;
+    el('admin-collisions-title').textContent = 'Weitere Repeater mit Präfix ' + item.public_key.slice(0, 6);
+    for (const partner of item.collision_partners) {
+      const row = make('li');
+      const button = make('button', partner.name || 'Ohne Namen');
+      button.type = 'button';
+      button.addEventListener('click', () => openRepeater(partner.public_key));
+      row.append(button, make('span', visibility(partner.ignored)), make('code', partner.public_key));
+      list.append(row);
+    }
+  }
+
   function showRepeater(item, focus) {
     selection = item;
     dirty = false;
@@ -136,6 +151,7 @@
     el('admin-reference-row').hidden = !reference;
     el('admin-reference').textContent = reference ? coordinates(reference) : '';
     el('admin-effective').textContent = effectiveText(item.effective);
+    showCollisionPartners(item);
     const {ignored, override, note} = item.settings;
     el('admin-ignore').checked = ignored;
     el('admin-override').checked = Boolean(override);

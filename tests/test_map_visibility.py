@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from onair_admin_repeaters import list_repeaters, repeater
 from onair_archive import Archive
 from onair_map_visibility import MapVisibility
+from onair_prefix_explorer import PrefixExplorer
 from test_replay import packet, advert, START, END, A, B
 from test_trace import reception
 
@@ -70,6 +72,45 @@ class MapVisibilityTests(unittest.TestCase):
         self.assertEqual(len(self.archive.map_nodes()['items']), 4)
         self.write(packet(START, advert(COLLISION)))
         self.assertEqual({n['node_type'] for n in self.archive.map_nodes()['items']}, {1, 3, 4})
+
+    def test_last_ignored_partner_restores_position_across_views(self):
+        extra = A[:6] + 'e' * 58
+        self.write(packet(START - 1, advert(A)), packet(START - 1, advert(COLLISION, latitude=None)))
+        with self.archive.connect() as db, db:
+            db.execute('INSERT INTO manual_nodes VALUES(?,?,?,?,?,?,?)',
+                       (extra, 'Reference', 55, 12, 'test', START, START))
+        explorer = PrefixExplorer(self.archive.connect)
+
+        def check(visible, ignored):
+            expected = 52 if visible else None
+            public_keys = sorted({A, COLLISION, extra} - ignored)
+            main = self.archive.map_nodes()
+            self.assertEqual(main['map_repeater_keys'], public_keys)
+            self.assertEqual([row['public_key'] for row in main['items']], [A] if visible else [])
+            with patch('onair_replay.time.time', return_value=END):
+                replay = json.loads(self.archive.mesh_live_replay())['bootstrap']
+            for bootstrap in (self.archive.mesh_live_nodes(), replay):
+                self.assertEqual(bootstrap['map_repeater_keys'], public_keys)
+                row = next(node for node in bootstrap['nodes'] if node['public_key'] == A)
+                self.assertEqual(row['latitude'], expected)
+            prefix_rows, _ = explorer.snapshot()
+            self.assertEqual(next(row for row in prefix_rows if row['public_key'] == A)['hidden'], not visible)
+            with self.archive.connect() as db:
+                detail = repeater(db, A)
+                self.assertEqual(detail['effective']['status'], 'advert' if visible else 'collision')
+                self.assertEqual({r['public_key']: r['ignored'] for r in detail['collision_partners']},
+                                 {key: key in ignored for key in (COLLISION, extra)})
+                self.assertEqual({r['public_key'] for r in list_repeaters(db, q=A[:6].upper())['items']},
+                                 {A, COLLISION, extra})
+
+        check(False, set())
+        for key, ignored in ((COLLISION, {COLLISION}), (extra, {COLLISION, extra})):
+            with self.archive.connect() as db, db:
+                db.execute('INSERT INTO repeater_admin(public_key,ignored) VALUES (?,1)', (key,))
+            check(len(ignored) == 2, ignored)
+        with self.archive.connect() as db, db:
+            db.execute('UPDATE repeater_admin SET ignored=0 WHERE public_key=?', (COLLISION,))
+        check(False, {extra})
 
     def test_trace_cached_positions_and_all_position_modes_obey_policy(self):
         self.write(packet(START - 1, advert()), packet(START - 1, advert(B)))

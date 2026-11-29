@@ -591,7 +591,7 @@ class Archive:
             tokens = [row[0] for row in db.execute('''SELECT token FROM repeater_receptions
                 UNION SELECT source FROM repeater_pairs UNION SELECT target FROM repeater_pairs''')]
             manual = [dict(row) for row in db.execute('SELECT * FROM manual_nodes ORDER BY public_key')]
-        visibility = MapVisibility(nodes, manual)
+        visibility = MapVisibility(nodes, manual, policy=policy)
         now = time.time()
         public_nodes = [policy.node_position(n, now) if not visibility.hidden(n['public_key'], n['node_type'])
                         else dict(n, latitude=None, longitude=None, position_time=None)
@@ -607,7 +607,7 @@ class Archive:
                 n = policy.node_position(n, now)
             public_manual.append(n)
         return {'nodes': public_nodes, 'tokens': policy.public_tokens(tokens), 'manual_nodes': public_manual,
-                **visibility.public_metadata(policy)}
+                'map_repeater_keys': visibility.repeater_keys}
 
     def mesh_live_replay(self):
         from onair_replay import replay_response
@@ -621,7 +621,7 @@ class Archive:
             rows = db.execute('''SELECT nodes.*, reception FROM nodes
                 LEFT JOIN node_advert_paths USING(public_key) ORDER BY public_key''').fetchall()
             manual = [dict(row) for row in db.execute('SELECT public_key,name FROM manual_nodes')]
-        visibility = MapVisibility(rows, manual)
+        visibility = MapVisibility(rows, manual, policy=policy)
         prefixes = {}
         for row in rows:
             for length in range(2, len(row['public_key']) + 1, 2):
@@ -681,7 +681,7 @@ class Archive:
                          for row in manual_overrides)
         return {'items': items, 'repeaters': repeaters,
                 'without_position': without_position, 'inactive': inactive,
-                **visibility.public_metadata(policy)}
+                'map_repeater_keys': visibility.repeater_keys}
 
     def neighbors(self, db=None, policy=None, now=None):
         if db is not None:

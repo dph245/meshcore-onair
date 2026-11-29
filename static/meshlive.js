@@ -74,7 +74,7 @@ class MeshLiveModel {
   }
 
   bootstrap(data) {
-    this.visibility.addKeys(data.map_repeater_keys, data.map_collision_prefixes);
+    this.visibility.addKeys(data.map_repeater_keys);
     this.positionOverrides = new Map((data.position_overrides || []).map(point => [point.public_key, point]));
     // Merge instead of replacing: ADVERTs can arrive while the HTTP request runs.
     for (const node of data.nodes || []) this.mergeNode(node);
@@ -403,7 +403,7 @@ window.MeshLive = (() => {
       if (!response.ok) throw Error(data.detail || `HTTP ${response.status}`);
       const next = new MeshLiveReplay(data, performance.now());
       if (!data.events.length) { endReplay('Keine archivierten Empfänge in den letzten zehn Minuten.'); return; }
-      repeaterMapVisibility.addKeys(data.bootstrap.map_repeater_keys, data.bootstrap.map_collision_prefixes);
+      repeaterMapVisibility.addKeys(data.bootstrap.map_repeater_keys);
       replay = next; model = replay.model;
       model.visibility.addKeys(repeaterMapVisibility.keys);
       model.hideCollidingAnimations();
@@ -544,7 +544,7 @@ window.MeshLive = (() => {
       if (!response.ok) throw Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (controller !== request || !visible() || mode !== 'live') return;
-      repeaterMapVisibility.addKeys(data.map_repeater_keys, data.map_collision_prefixes);
+      repeaterMapVisibility.addKeys(data.map_repeater_keys);
       model.bootstrap(data);
       model.visibility.addKeys(repeaterMapVisibility.keys);
       model.hideCollidingAnimations();

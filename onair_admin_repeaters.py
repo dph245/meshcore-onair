@@ -10,6 +10,7 @@ from onair_repeater_policy import effective_override
 from onair_admin_history import evidence_watermark, fingerprint, trace_impact
 
 KEY = re.compile(r'[a-fA-F0-9]{64}')
+PREFIX = re.compile(r'[a-f0-9]{6}')
 DEFAULT_SETTINGS = dict(ignored=False, override=None, note='', revision=0)
 KNOWN = '''WITH known AS (
     SELECT public_key FROM nodes WHERE node_type=2
@@ -20,9 +21,10 @@ KNOWN = '''WITH known AS (
     SELECT public_key FROM repeater_admin
 )
 SELECT k.public_key,
-    COALESCE(NULLIF(n.name,''), m.name) AS name, n.node_type,
+    COALESCE(NULLIF(n.name,''), m.name) AS name, n.node_type, n.public_key AS node_key,
     n.latitude AS advert_latitude, n.longitude AS advert_longitude, n.position_time,
-    m.latitude AS manual_latitude, m.longitude AS manual_longitude, m.updated_at AS manual_updated_at,
+    m.public_key AS manual_key, m.latitude AS manual_latitude, m.longitude AS manual_longitude,
+    m.updated_at AS manual_updated_at,
     p.received AS last_advert_received,
     a.ignored, a.latitude, a.longitude, a.valid_from, a.approximate, a.note, a.revision
 FROM known k
@@ -111,7 +113,7 @@ def _position(lat, lon, stamp, source):
 def _effective(item, settings, now):
     if settings['ignored']:
         return dict(position=None, status='ignored')
-    if item['prefix_collision']:
+    if item['active_collision_partners']:
         return dict(position=None, status='collision')
     override = settings['override']
     if override:
@@ -120,6 +122,25 @@ def _effective(item, settings, now):
             return dict(position=dict(point, position_time=override['valid_from']), status='override')
     position = item['original_position'] or item['reference_position']
     return dict(position=position, status=position['source'] if position else 'unknown')
+
+
+def _collision_partners(db, key):
+    prefix = key[:6]
+    rows = db.execute('''WITH candidates AS (
+        SELECT public_key FROM nodes WHERE public_key>=? AND public_key<? AND node_type=2
+        UNION
+        SELECT m.public_key FROM manual_nodes m WHERE m.public_key>=? AND m.public_key<?
+            AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.public_key=m.public_key AND n.node_type IS NOT 2)
+    )
+    SELECT c.public_key, COALESCE(NULLIF(n.name,''), m.name) AS name, a.ignored
+    FROM candidates c
+    LEFT JOIN nodes n USING(public_key)
+    LEFT JOIN manual_nodes m USING(public_key)
+    LEFT JOIN repeater_admin a USING(public_key)
+    WHERE c.public_key<>? ORDER BY c.public_key''',
+                      (prefix, prefix+'\uffff', prefix, prefix+'\uffff', key))
+    return [dict(public_key=row['public_key'], name=row['name'], ignored=bool(row['ignored']))
+            for row in rows if KEY.fullmatch(row['public_key'])]
 
 
 def _describe(db, row, now, *, details=False):
@@ -132,23 +153,20 @@ def _describe(db, row, now, *, details=False):
             AND json_extract(packet_json,'$.direction')='rx'
             ORDER BY received DESC,id DESC LIMIT 1''', (key,)).fetchone()
         received = result[0] if result else None
-    prefix = key[:6]
-    # This matches the geographic candidate set of MapVisibility, including the hidden identities.
-    collision = db.execute('''SELECT 1 FROM (
-        SELECT public_key FROM nodes WHERE public_key>=? AND public_key<? AND node_type=2
-        UNION
-        SELECT m.public_key FROM manual_nodes m WHERE m.public_key>=? AND m.public_key<?
-            AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.public_key=m.public_key AND n.node_type IS NOT 2)
-    ) WHERE public_key<>? LIMIT 1''', (prefix, prefix+'\uffff', prefix, prefix+'\uffff', key)).fetchone()
+    candidate = row['node_type'] == 2 or (row['node_key'] is None and row['manual_key'] is not None)
+    partners = _collision_partners(db, key) if candidate else []
     settings = _settings(row)
     original = _position(row['advert_latitude'], row['advert_longitude'], row['position_time'], 'advert')
     reference = _position(row['manual_latitude'], row['manual_longitude'], row['manual_updated_at'], 'manual')
+    active_partners = sum(not partner['ignored'] for partner in partners)
     item = dict(public_key=key, name=row['name'], last_advert_received=received,
-                original_position=original, reference_position=reference, prefix_collision=bool(collision),
-                effective=_effective(dict(original_position=original, reference_position=reference,
-                                          prefix_collision=bool(collision)), settings, now))
+                original_position=original, reference_position=reference,
+                prefix_collision=not settings['ignored'] and bool(active_partners),
+                active_collision_partners=active_partners)
+    item['effective'] = _effective(item, settings, now)
     if details:
         item['settings'] = settings
+        item['collision_partners'] = partners
     else:
         item.update(ignored=settings['ignored'], has_override=settings['override'] is not None)
     return item
@@ -164,6 +182,9 @@ def list_repeaters(db, q='', after='', limit=50, *, now=None):
     if KEY.fullmatch(query):
         clauses.append('k.public_key=?')
         values.append(query)
+    elif PREFIX.fullmatch(query):
+        clauses.append('k.public_key>=? AND k.public_key<?')
+        values.extend((query, query+'\uffff'))
     elif query:
         clauses.append("instr(admin_casefold(COALESCE(NULLIF(n.name,''), m.name, '')),?)>0")
         values.append(query)

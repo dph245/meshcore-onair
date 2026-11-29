@@ -279,7 +279,7 @@ function resizeTraceMap() {
     try {
       const result = await fetchDetail(item.id);
       if (current !== version) return;
-      repeaterMapVisibility.addKeys(result.map_repeater_keys, result.map_collision_prefixes);
+      repeaterMapVisibility.addKeys(result.map_repeater_keys);
       if (selected.size >= 2) { checkbox.checked = false; return; }
       selected.set(item.id, result); details();
       const points = [...selected.values()].flatMap(v => v.hops.flatMap((hop, i) =>
@@ -316,7 +316,7 @@ function resizeTraceMap() {
           selected.set(id, updated);
           changed = true;
         }
-        repeaterMapVisibility.addKeys(updated.map_repeater_keys, updated.map_collision_prefixes);
+        repeaterMapVisibility.addKeys(updated.map_repeater_keys);
       }
       if (changed) details();
       refreshLocations();

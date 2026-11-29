@@ -13,6 +13,10 @@
 .admin-table code { display: block; }
 .admin #admin-query { width: min(64ch, 70vw); max-width: 100%; }
 .admin-positions, .admin fieldset { border: 1px solid var(--border); padding: 12px; }
+#admin-collision-partners { padding-inline-start: 20px; }
+#admin-collision-partners li { padding-block: 4px; }
+#admin-collision-partners span { margin-inline-start: 8px; color: var(--secondary); }
+#admin-collision-partners code { display: block; margin-block-start: 3px; }
 .admin fieldset { min-width: 0; width: 100%; }
 .admin fieldset > label, .admin fieldset > fieldset, .admin .admin-actions { margin-block-start: 10px; }
 .admin dt { color: var(--secondary); }

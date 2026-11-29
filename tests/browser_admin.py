@@ -85,7 +85,7 @@ def workflow(origin, password, received, confidential_query, archive, first_trac
         [cookie] = [value for value in context.cookies() if value['name'] == COOKIE]
         assert cookie['httpOnly'] and cookie['secure'] and cookie['sameSite'] == 'Strict'
         assert page.evaluate('document.cookie') == ''
-        page.get_by_label('Name oder vollständiger Public Key').fill(MOVED.upper())
+        page.get_by_label('Name, 6-stelliges Präfix oder vollständiger Public Key').fill(MOVED.upper())
         page.get_by_role('button', name='Suchen', exact=True).click()
         expect(page.locator('#admin-results')).to_contain_text(MOVED)
         page.get_by_role('button', name='Standortwechsel', exact=True).click()
@@ -180,6 +180,34 @@ def workflow(origin, password, received, confidential_query, archive, first_trac
             assert sender['position']['latitude'] == latitude
         assert context.request.get(origin + '/api/trace-links?compact=true').json()['summary']['measurements'] == 2
         assert cookie['value'] not in context.request.get(origin + '/api/map-nodes').text()
+
+        collision = MOVED[:6] + 'ff' * 29
+        with archive.connect() as db, db:
+            db.execute('''INSERT INTO nodes(public_key,name,node_type,advert_time,first_seen,last_seen)
+                VALUES (?,?,2,?,?,?)''', (collision, 'Kollisionspartner', received, received, received))
+        public.locator('#tab-map').click()
+        public.reload()
+        public.locator('#tab-map').click()
+        public.wait_for_function(f"typeof mapMarkers !== 'undefined' && mapMarkers.size === 1 && !mapMarkers.has('{MOVED}')")
+        page.locator('#admin-query').fill(MOVED[:6].upper())
+        page.get_by_role('button', name='Suchen', exact=True).click()
+        expect(page.locator('#admin-results')).to_contain_text(collision)
+        page.locator('#admin-results').get_by_role('button', name='Standortwechsel', exact=True).click()
+        expect(page.locator('#admin-effective')).to_contain_text('Präfixkollision')
+        partners = page.locator('#admin-collision-partners')
+        expect(partners).to_contain_text(collision)
+        partners.get_by_role('button', name='Kollisionspartner', exact=True).click()
+        expect(page.locator('#admin-key')).to_have_text(collision)
+        ignore.check()
+        page.get_by_role('button', name='Änderungen prüfen').click()
+        with public.expect_navigation(wait_until='load'):
+            page.get_by_role('button', name='Änderungen speichern').click()
+        expect(page.locator('#admin-edit-status')).to_have_text('Änderungen gespeichert.')
+        public.wait_for_function(f"typeof mapMarkers !== 'undefined' && mapMarkers.has('{MOVED}')")
+        partners.get_by_role('button', name='Standortwechsel', exact=True).click()
+        expect(page.locator('#admin-effective')).to_contain_text('Standortüberschreibung')
+        expect(partners).to_contain_text('Ignoriert')
+
         page.set_viewport_size({'width': 390, 'height': 800})
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
         page.get_by_role('button', name='Abmelden').click()

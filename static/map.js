@@ -582,7 +582,7 @@ async function loadMapNodes() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     if (paused) return;
-    repeaterMapVisibility.addKeys(result.map_repeater_keys, result.map_collision_prefixes);
+    repeaterMapVisibility.addKeys(result.map_repeater_keys);
     lastMapNodes = result;
     historicalMapKeys = new Set(result.items.filter(item => item.historical).map(item => item.public_key));
     lastMapNodesTime = new Date().toLocaleTimeString('de-DE');

@@ -94,7 +94,7 @@ def replay_response(connect):
             UNION SELECT source FROM repeater_pairs UNION SELECT target FROM repeater_pairs''')
                   if not policy.has_ignored_prefix(row[0])]
         manual = [dict(public_key=row[0]) for row in db.execute('SELECT public_key FROM manual_nodes')]
-        visibility = MapVisibility(identities, manual)
+        visibility = MapVisibility(identities, manual, policy=policy)
         position_keys = policy.public_keys(n['public_key'] for n in nodes
                                            if not visibility.hidden(n['public_key'], n['node_type']))
         position_keys = set(position_keys)
@@ -132,7 +132,7 @@ def replay_response(connect):
                         'decoded': {'advert': advert, 'advert_status': None}}
                 seeds.append((received, packet_id, charge(seed)))
         seeds.sort(key=lambda row: (row[0], row[1]))
-        metadata = visibility.public_metadata(policy)
+        metadata = dict(map_repeater_keys=visibility.repeater_keys)
         overrides = list(policy.replay_overrides(sorted(position_keys), start, end))
         if overrides:
             metadata['position_overrides'] = overrides

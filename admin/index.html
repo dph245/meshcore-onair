@@ -21,7 +21,7 @@
     <section class="archive admin-list" aria-labelledby="admin-title">
       <h2 id="admin-title">Repeater-Verwaltung</h2>
       <form id="admin-search">
-        <label>Name oder vollständiger Public Key
+        <label>Name, 6-stelliges Präfix oder vollständiger Public Key
           <input id="admin-query" type="search" maxlength="200" autocomplete="off">
         </label>
         <button type="submit">Suchen</button>
@@ -46,6 +46,10 @@
           <dd id="admin-reference"></dd></div>
         <div><dt>Aktuell wirksamer Standort</dt><dd id="admin-effective"></dd></div>
       </dl>
+      <section id="admin-collisions" aria-labelledby="admin-collisions-title" hidden>
+        <h3 id="admin-collisions-title"></h3>
+        <ul id="admin-collision-partners"></ul>
+      </section>
       <form id="admin-edit">
         <fieldset id="admin-fields">
           <legend>Verwaltungseinstellungen</legend>

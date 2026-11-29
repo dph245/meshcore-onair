@@ -178,8 +178,7 @@ class PublicRepeaterTests(unittest.TestCase):
 
         normal = self.api('/api/map-nodes')
         self.assertIn(COLLISION, normal['map_repeater_keys'])
-        self.assertNotIn(COLLISION, {n['public_key'] for n in normal['items']})
-        self.assertEqual(normal['map_collision_prefixes'], [HIDDEN[:6]])
+        self.assertIn(COLLISION, {n['public_key'] for n in normal['items']})
         self.assertFalse(self.api('/api/repeater-history', identity=HIDDEN)['items'])
         self.assertFalse(self.api('/api/repeater-history', identity=HIDDEN[:6], compact=True)['points'])
         rf = self.api(f'/api/rf-neighbors/reports/{self.rf_visible}', observer=VISIBLE)
@@ -200,6 +199,7 @@ class PublicRepeaterTests(unittest.TestCase):
         with self.archive.connect() as db, db:
             db.execute('UPDATE repeater_admin SET ignored=0 WHERE public_key=?', (HIDDEN,))
         self.assertIn(HIDDEN, json.dumps(self.api('/api/nodes')))
+        self.assertNotIn(COLLISION, {n['public_key'] for n in self.api('/api/map-nodes')['items']})
         self.assertEqual(self.api('/api/trace-links', **window)['summary']['measurements'], 5)
 
     def test_dated_override_precedence_on_archive_map_trace_and_replay(self):

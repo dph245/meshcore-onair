@@ -224,14 +224,14 @@ def _observations(db, selection, args):
 
 
 class Identities:
-    def __init__(self, db):
+    def __init__(self, db, *, policy=None):
         nodes = [dict(public_key=key, name=name, node_type=kind)
                  for key, name, kind in db.execute('SELECT public_key,name,node_type FROM nodes')]
         manual = [dict(public_key=key, name=name, node_type=2)
                   for key, name in db.execute('SELECT public_key,name FROM manual_nodes')]
         self.nodes = {node['public_key'].lower(): node for node in manual + nodes}
         self.keys = sorted(self.nodes)
-        self.visibility = MapVisibility(nodes, manual)
+        self.visibility = MapVisibility(nodes, manual, policy=policy)
         self.cache = {}
 
     def resolve(self, token):
@@ -367,8 +367,8 @@ def _snr_summary(readings):
 
 def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, position_cache=None):
     """Aggregate the normalized projection and page a single link on demand."""
-    identities = Identities(db)
     policy = registered_policy(db)
+    identities = Identities(db, policy=policy)
     blocked = _blocked_measurements(db, start, end, policy)
     where, args = _sample_query(start, end, pair, blocked)
     tokens = {token for row in db.execute(f'''SELECT DISTINCT source,target FROM trace_sample
@@ -490,7 +490,7 @@ def measurement(db, ident, *, position_cache=None):
         return None
     payload_at = 6 if wire[0] == 3 else 2
     payload = wire[payload_at:]
-    identities = Identities(db)
+    identities = Identities(db, policy=policy)
     nodes = [identities.resolve(token) for token in tokens]
     locations = load_locations(db, nodes, position_cache)
     observations = _observations(db, 'SELECT ? AS measurement_id', (ident,))[ident]

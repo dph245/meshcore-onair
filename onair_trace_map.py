@@ -48,13 +48,13 @@ def detail(db, identity, *, position_cache=None):
     policy = registered_policy(db)
     if not policy.packet_visible(packet):
         return None
-    identities = Identities(db)
+    identities = Identities(db, policy=policy)
     names = {key: node['name'] for key, node in identities.nodes.items()}
     sessions, _, _ = trace_sessions([(row_id, received, packet)], names)
     if not sessions:
         return None
     item = sessions[0]
-    item.update(source=None, target=None, **identities.visibility.public_metadata(policy))
+    item.update(source=None, target=None, map_repeater_keys=identities.visibility.repeater_keys)
     nodes = [identities.resolve(bytes.fromhex(hop['hash'])) for hop in item['hops']]
     locations = load_locations(db, nodes, position_cache, include_non_repeaters=True)
     stamp = packet.get('source_at')

@@ -19,7 +19,13 @@ aufgelöste Pfadkennungen sind keine zusätzlichen Repeater-Identitäten.
 `onair_map_visibility.MapVisibility` betrachtet alle bekannten vollständigen
 Repeater-Keys (`node_type == 2`), unabhängig von Alter, letzter Position oder
 Kartenausschnitt. Schreibweisen desselben Keys zählen nur einmal. Mindestens zwei
-verschiedene Keys mit denselben ersten sechs Hex-Zeichen sperren diesen Präfix.
+freigegebene Keys mit denselben ersten sechs Hex-Zeichen sperren diesen Präfix.
+Im Admin-Detail lassen sich die anderen Repeater mit demselben Präfix anhand
+ihrer vollständigen Public Keys vergleichen und einzeln öffnen. Die Suche
+akzeptiert auch die ersten sechs Hex-Zeichen. Sobald nach dem Speichern der
+Ignore-Einstellungen nur ein freigegebener Key übrig ist, gelten für ihn wieder
+die normalen Kartenregeln für Position und Alter. Die Zuordnung kurzer
+Funkpfade berücksichtigt weiterhin die ursprünglichen Identitäten.
 Chat, Room-Server und Sensoren tragen nicht zur Repeater-Kollision bei und werden
 selbst bei gleichem Präfix nicht ausgeblendet.
 
@@ -50,6 +56,9 @@ Die Regel wirkt an folgenden Stellen:
 HTTP-Antworten liefern die bekannten Repeater-Keys; gültige ADVERTs aus bestehenden
 WebSocket-Snapshots und -Deltas ergänzen sie inkrementell. Eine neue Kollision
 entfernt vorhandene Marker, Linien, offene Kartenpopups und MeshLive-Animationen.
+Änderungen am Ignore-Status laden offene öffentliche Ansichten über die
+WebSocket-Revision neu. Der Browser übernimmt dabei die aktuelle Liste der
+freigegebenen Keys.
 TRACE verwirft betroffene gerenderte Routen einschließlich SNR-Ortslabels beim
 nächsten Zeichenlauf. Es werden nur ursprünglich benachbarte sichtbare Hops
 verbunden; ausgeblendete Hops werden nicht übersprungen.
