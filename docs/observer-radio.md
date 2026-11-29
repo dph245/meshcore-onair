@@ -1,7 +1,7 @@
 # Observer-Radioprofile und Konfigurationshistorie
 
 OnAir verarbeitet die bestehenden MQTT-Statusmeldungen im Web- und
-Terminalbetrieb. Die Weboberfläche zeigt unter Name und Noise Floor pro
+Terminalbetrieb. Der Tab **Observer** zeigt unter Name und Noise Floor pro
 Observer die gemeldete Frequenz, Bandbreite, den hervorgehobenen Spreading Factor
 und die Coding Rate. Ein Strich steht für einen fehlenden Wert. Wenn ein
 bekannter Kernparameter seit 24 Stunden nicht erneut gemeldet wurde, steht
@@ -13,7 +13,7 @@ Der WebSocket sendet die Profilliste im laufenden Betrieb bei Änderungen von
 Profilen, Bestätigungszeiten oder Widerspruchsstatus. Im Browser bleiben die
 Knoten unveränderter Zeilen erhalten.
 
-Der Header zeigt Observer mit Kontakt in den letzten 15 Minuten normal,
+Der Tab zeigt Observer mit Kontakt in den letzten 15 Minuten normal,
 ab 15 Minuten abgeblendet mit „Offline“ und nach mehr als 24 Stunden
 gar nicht mehr. Die Grenzen stehen gemeinsam in `observerActivityLimits`
 in `static/noise.js`. Bei Statusmeldungen und live weitergeleiteten
@@ -24,8 +24,9 @@ Das Alter der Funkparameter richtet sich weiterhin nach den Zeitstempeln
 der einzelnen Felder.
 
 Der bestehende WebSocket liefert den letzten Kontakt je Observer im Snapshot
-und schickt in Updates nur geänderte Kontakte. Der vorhandene Sekundentakt
-wertet die Altersgrenzen aus. Nach Serverneustart liefern vorhandene
+und schickt in Updates nur geänderte Kontakte. Die Übersicht aktualisiert
+sich beim Öffnen, bei neuen Meldungen und im Sekundentakt für die Altersgrenzen.
+Nach Serverneustart liefern vorhandene
 Noise-Floor-Messungen mit Quellzeit und Profilmeldungen den Startstand.
 Reine Live-Kontakte aus RX-Paketen oder Statusmeldungen ohne archivierte
 Mess- und Profildaten werden ab der nächsten Meldung wieder berücksichtigt.
@@ -181,4 +182,4 @@ und einen Chromium-Lauf für die Live-Oberfläche. Die neuen Prüfungen
 decken insbesondere Mischprofile, den Wechsel SF8 → SF7 → SF8,
 Teilstatus, verspätete und retained Meldungen, Neustarts, Migration und
 inkrementelle Anzeige ab. Chromium prüft auch, dass ein Paket-Delta
-ohne Statusänderung den Observer-Header im DOM unverändert lässt.
+ohne Statusänderung die Einträge im Observer-Tab im DOM unverändert lässt.

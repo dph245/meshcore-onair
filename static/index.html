@@ -2,11 +2,12 @@
 <html lang="de">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><script src="/static/app.js" defer></script></head>
 <body>
-<header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><span id="noise-floor">Noise Floor: —</span><button id="theme-toggle" type="button" aria-pressed="false">Lightmode</button></header>
+<header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><button id="theme-toggle" type="button" aria-pressed="false">Lightmode</button></header>
 <div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="pause" type="button">Ansicht pausieren</button></div>
 <div class="tabs" role="tablist" aria-label="Ansichten">
 <button id="tab-live" type="button" role="tab" aria-controls="panel-live" aria-selected="true">Live</button>
 <button id="tab-raw" type="button" role="tab" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Rohdaten</button>
+<button id="tab-observer-status" type="button" role="tab" aria-controls="panel-observer-status" aria-selected="false" tabindex="-1">Observer</button>
 <button id="tab-observers" type="button" role="tab" aria-controls="panel-observers" aria-selected="false" tabindex="-1">Observer A / B</button>
 <button id="tab-repeaters" type="button" role="tab" aria-controls="panel-repeaters" aria-selected="false" tabindex="-1">Repeater</button>
 <button id="tab-channels" type="button" role="tab" aria-controls="panel-channels" aria-selected="false" tabindex="-1">Channels</button>
@@ -144,6 +145,11 @@
 <p class="muted">Paket-Ausgabe wie im Terminal · letzte 500 RX-Empfänge einschließlich Wiederholungen · neueste Pakete unten · „Ansicht pausieren“ hält die Anzeige an.</p>
 <label><input id="raw-follow" type="checkbox" checked> Automatisch mitlaufen</label>
 <pre id="raw-output" tabindex="0" aria-label="Echtzeit-Pakete wie im Terminal">Noch keine RX-Pakete empfangen.</pre>
+</section>
+<section id="panel-observer-status" class="archive" role="tabpanel" aria-labelledby="tab-observer-status" tabindex="0" hidden>
+<h2>Observer-Status</h2>
+<p id="observer-status-empty" class="muted">Kein Observer-Kontakt in den letzten 24 Stunden.</p>
+<div id="observer-status-list"></div>
 </section>
 <section id="panel-observers" class="archive" role="tabpanel" aria-labelledby="tab-observers" tabindex="0" hidden>
 <h2>Observer-Vergleich · A / B</h2>

@@ -245,7 +245,13 @@ def main():
             dict(origin_id='cd' * 32, origin='Gleicher Name', profile=west,
                  field_times=dict.fromkeys(west, stamp - 90000), last_confirmed_at=stamp - 90000)
         ]
-        header = page.locator('#noise-floor')
+        overview = page.locator('#observer-status-list')
+        empty = page.locator('#observer-status-empty')
+        tab = page.get_by_role('tab', name='Observer', exact=True)
+        tab.click()
+        assert empty.is_visible()
+        page.locator('#tab-live').click()
+        title_height = page.locator('header').bounding_box()['height']
         latest_noise = [reading, dict(reading, origin_id='legacy', origin='Alt')]
         activity = {
             'ab' * 32: dict(origin='Gleicher Name', last_contact=int(stamp)),
@@ -254,59 +260,61 @@ def main():
         }
         frame('snapshot', 1, groups=[], status=dict(noise_observers=latest_noise,
                                                     radio_observers=radios, observer_activity=activity))
-        assert header.locator('.observer-status-row').count() == 3
-        assert '-115 dBm' in header.locator('.observer-status-row').first.inner_text()
-        assert header.locator('strong').first.inner_text() == 'SF8'
-        assert '869,618 MHz · BW 62,5 kHz · SF8 · CR 4/8' in header.inner_text()
-        assert 'Funkprofil unbekannt' in header.inner_text()
-        assert 'SF11 · CR — · veraltet' in header.inner_text()
-        assert 'Offline' in header.locator('.observer-offline').inner_text()
-        assert 'MeshCore 1.14' in header.locator('.observer-status-row').first.get_attribute('title')
+        assert overview.locator('.observer-status-row').count() == 0
+        assert page.locator('header').bounding_box()['height'] == title_height
+        assert 'Gleicher Name' not in page.locator('header').inner_text()
+        tab.click()
+        assert tab.get_attribute('aria-selected') == 'true' and empty.is_hidden()
+        assert overview.locator('.observer-status-row').count() == 3
+        assert '-115 dBm' in overview.locator('.observer-status-row').first.inner_text()
+        assert overview.locator('strong').first.inner_text() == 'SF8'
+        assert '869,618 MHz · BW 62,5 kHz · SF8 · CR 4/8' in overview.inner_text()
+        assert 'Funkprofil unbekannt' in overview.inner_text()
+        assert 'SF11 · CR — · veraltet' in overview.inner_text()
+        assert 'Offline' in overview.locator('.observer-offline').inner_text()
+        assert 'MeshCore 1.14' in overview.locator('.observer-status-row').first.get_attribute('title')
         page.evaluate('''() => {
-          const header = document.querySelector('#noise-floor');
-          window.headerWrites = [];
-          window.eastRow = header.firstElementChild;
-          window.westRow = header.lastElementChild;
-          window.headerObserver = new MutationObserver(records => headerWrites.push(...records));
-          headerObserver.observe(header, {subtree:true, childList:true, attributes:true, characterData:true});
+          const overview = document.querySelector('#observer-status-list');
+          window.overviewWrites = [];
+          window.eastRow = overview.firstElementChild;
+          window.westRow = overview.lastElementChild;
+          window.overviewObserver = new MutationObserver(records => overviewWrites.push(...records));
+          overviewObserver.observe(overview, {subtree:true, childList:true, attributes:true, characterData:true});
         }''')
         activity['ab' * 32]['last_contact'] += 1
         frame('delta', 2, receptions=[packet(809)], status=dict(noise_observers=latest_noise,
                                                                observer_activity={'ab' * 32: activity['ab' * 32]}))
-        check(page, "headerWrites.length === 0 && headerObserver.takeRecords().length === 0")
+        check(page, "overviewWrites.length === 0 && overviewObserver.takeRecords().length === 0")
+        page.locator('#tab-live').click()
         radios[0]['profile']['spreading_factor'] = 7
         frame('delta', 3, receptions=[], status=dict(noise_observers=latest_noise, radio_observers=radios))
-        assert header.locator('strong').first.inner_text() == 'SF7'
-        check(page, """westRow === document.querySelector('#noise-floor').lastElementChild &&
-                       headerWrites.length > 0 && headerWrites.every(({target}) => eastRow.contains(target))""")
+        check(page, "overviewWrites.length === 0 && overviewObserver.takeRecords().length === 0")
+        tab.click()
+        assert overview.locator('strong').first.inner_text() == 'SF7'
+        check(page, """westRow === document.querySelector('#observer-status-list').lastElementChild &&
+                       overviewWrites.length > 0 && overviewWrites.every(({target}) => eastRow.contains(target))""")
 
         def observer_lines():
-            return header.locator('.observer-status-row').evaluate_all(
+            return overview.locator('.observer-status-row').evaluate_all(
                 'rows => new Set(rows.map(row => row.getBoundingClientRect().top)).size')
 
         assert observer_lines() == 1
         page.set_viewport_size(dict(width=820, height=900))
-        assert header.evaluate('''el => {
-          const style = getComputedStyle(el.parentElement);
-          return el.clientWidth === el.parentElement.clientWidth -
-            parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        }''')
-        assert observer_lines() == 1
+        assert observer_lines() == 2
         page.set_viewport_size(dict(width=390, height=844))
         assert observer_lines() > 1
         page.set_viewport_size(dict(width=320, height=600))
-        long_name = 'Observer mit sehr langem Namen ' * 6
+        long_name = 'Langname' * 24
         latest_noise[0] = dict(reading, origin=long_name)
         activity['ab' * 32]['origin'] = long_name
         frame('delta', 4, receptions=[], status=dict(noise_observers=latest_noise,
                                                     observer_activity={'ab' * 32: activity['ab' * 32]}))
-        first_row = header.locator('.observer-status-row').first
-        assert first_row.locator('.observer-name').evaluate('el => el.scrollWidth > el.clientWidth')
-        assert first_row.locator('.observer-reading > :last-child').inner_text() == '· -115 dBm'
+        first_row = overview.locator('.observer-status-row').first
+        assert first_row.locator('.observer-name').inner_text().startswith(long_name)
+        assert first_row.locator('.observer-reading').inner_text() == 'Noise Floor: -115 dBm'
         tooltip = first_row.get_attribute('title')
         assert long_name.strip() in tooltip and 'SF7 · CR 4/8' in tooltip
-        assert header.locator('.observer-status-row').evaluate_all('''rows => rows.every(row =>
-          row.getBoundingClientRect().height === 2 * parseFloat(getComputedStyle(row).lineHeight))''')
+        assert overview.locator('.observer-status-row').evaluate_all('rows => rows.every(row => row.scrollWidth === row.clientWidth)')
         dark_color = first_row.locator('.observer-radio').evaluate('el => getComputedStyle(el).color')
         click('#theme-toggle')
         check(page, "document.documentElement.dataset.theme === 'light'")
@@ -315,9 +323,9 @@ def main():
         activity.pop('cd' * 32)
         frame('snapshot', 5, groups=[], status=dict(noise_observers=latest_noise, radio_observers=[],
                                                     observer_activity=activity))
-        assert 'SF7' not in header.inner_text()
-        assert header.locator('.observer-status-row').count() == 2
-        # Drive the existing header refresh with a fixed clock at both boundaries.
+        assert 'SF7' not in overview.inner_text()
+        assert overview.locator('.observer-status-row').count() == 2
+        # Drive the refresh with a fixed clock at both boundaries.
         clock = page.evaluate('''() => {
           window.observerTestNow = Math.floor(Date.now() / 1000) * 1000;
           Date.now = () => window.observerTestNow;
@@ -328,11 +336,11 @@ def main():
                            last_confirmed_at=clock - 3600)
         frame('snapshot', 6, groups=[], status=dict(radio_observers=[saved_radio],
               observer_activity={'ab' * 32: dict(origin='Gleicher Name', last_contact=last_contact)}))
-        row = header.locator('.observer-status-row')
-        assert row.count() == 1 and not header.locator('.observer-offline').count()
+        row = overview.locator('.observer-status-row')
+        assert row.count() == 1 and not overview.locator('.observer-offline').count()
         page.evaluate("window.originalObserver = document.querySelector('.observer-status-row')")
         page.evaluate('observerTestNow += 1000')
-        header.locator('.observer-offline').wait_for()
+        overview.locator('.observer-offline').wait_for()
         check(page, "originalObserver === document.querySelector('.observer-status-row')")
         assert 'Offline' in row.inner_text() and 'veraltet' not in row.inner_text()
         page.evaluate('seconds => { observerTestNow = seconds * 1000; connection(); }',
@@ -340,15 +348,15 @@ def main():
         assert row.count() == 1 and 'Offline' in row.inner_text()
         page.evaluate('observerTestNow += 1000')
         row.wait_for(state='detached')
-        assert header.inner_text() == 'Noise Floor: —'
+        assert empty.is_visible()
         frame('delta', 7, receptions=[], status=dict(observer_activity={
             'ab' * 32: dict(origin='Gleicher Name', last_contact=last_contact + 86401)}))
-        assert row.count() == 1 and 'Offline' not in row.inner_text()
+        assert row.count() == 1 and 'Offline' not in row.inner_text() and empty.is_hidden()
         assert 'SF7 · CR 4/8 · veraltet' in row.inner_text()
         assert not errors, errors
         policy_change_clears_public_buffer(browser)
         browser.close()
-    print('Live rendering: packet rows, snapshots, deltas and responsive Observer header in both themes passed')
+    print('Live rendering: packet rows, snapshots, deltas and responsive Observer tab in both themes passed')
 
 
 if __name__ == '__main__':

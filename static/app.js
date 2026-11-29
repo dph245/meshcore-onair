@@ -12,6 +12,7 @@ function selectTab(selected) {
   if (selected.id === 'tab-raw') renderRaw();
   if (selected.id === 'tab-channels' && !channelsReady) loadChannelMessages();
   if (selected.id === 'tab-archive') loadArchiveStats();
+  if (selected.id === 'tab-observer-status') connection();
   if (selected.id === 'tab-observers') loadObservers();
   if (selected.id === 'tab-repeaters') loadRepeaters();
   if (selected.id === 'tab-discovery') loadDiscovery();
@@ -421,8 +422,10 @@ function connection() {
   if (node.textContent !== label) node.textContent = label;
   const className = connected ? 'online' : 'offline';
   if (node.className !== className) node.className = className;
-  renderObserverStatus(status.observer_activity || {}, status.noise_observers || [],
-                       status.radio_observers || [], Boolean(connected));
+  if (!document.getElementById('panel-observer-status').hidden) {
+    renderObserverStatus(status.observer_activity || {}, status.noise_observers || [],
+                         status.radio_observers || [], Boolean(connected));
+  }
 }
 function applyReceptionDelta({receptions, status, evictions}) {
   const changedIds = new Set();

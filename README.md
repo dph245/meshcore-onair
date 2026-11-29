@@ -301,9 +301,6 @@ serialisiert und von allen Clients dieses Formats geteilt.
 Ein-Byte-Hop-Hashes werden niemals auf Aliase abgebildet. Bekannte Präfixe ab zwei
 Byte bleiben wie im vorhandenen Parser aufgelöst. Die Tabellenzeit kommt vom
 Observer; die Details enthalten zusätzlich die lokale Empfangszeit mit Zeitzone.
-Die Kopfzeile zeigt Noise Floor und das zuletzt über MQTT gemeldete Funkprofil
-je Observer. Details zu Datenquellen, Historie und Zeitabfragen stehen in
-[Observer-Radioprofile](docs/observer-radio.md).
 Andere Payload-Typen werden weiterhin als Hex in den Details angezeigt.
 
 ## SQLite-Archiv und gelernte Namen
@@ -329,8 +326,8 @@ lädt das Widget wieder die letzten 500 Werte **pro Observer**.
 Ältere Messungen bleiben in SQLite erhalten. Fehlende, nicht endliche und nicht
 ganzzahlige Werte werden ausgelassen, ohne sie zu runden oder durch null zu ersetzen.
 Die Ansichtspause gilt auch für den Graphen; der Empfang und die Speicherung laufen
-weiter. Observer werden nach 24 Stunden ohne neue Noise-Floor-Statusmeldung in
-Graph und Kopfzeile ausgeblendet (auch ohne weitere MQTT-Meldungen). Dafür zählt
+weiter. Observer werden nach 24 Stunden ohne neue Noise-Floor-Statusmeldung im
+Graph ausgeblendet (auch ohne weitere MQTT-Meldungen). Dafür zählt
 `timestamp` aus der Statusmeldung (`status_at` im Archiv), sofern vorhanden;
 offsetlose Zeitstempel werden als UTC interpretiert. Nur bei Live-Meldungen ohne
 gültigen Quellzeitstempel dient die lokale Empfangszeit als Ersatz. Alte
@@ -921,6 +918,12 @@ ausgeliefert, ohne CDN oder Build-Schritt. Nur die Kartenkacheln werden beim
 Öffnen des Map-Tabs direkt von `tile.openstreetmap.org` geladen und benötigen
 eine Internetverbindung. Quellen: [Leaflet-Dokumentation](https://leafletjs.com/reference.html)
 und [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/).
+
+### Observer-Status
+
+Der Tab **Observer** zeigt je Station den Noise Floor, das zuletzt über MQTT
+gemeldete Funkprofil und den Offline-Status. Details zu Datenquellen, Historie
+und Zeitabfragen stehen in [Observer-Radioprofile](docs/observer-radio.md).
 
 ### Observer-Vergleich · A / B
 

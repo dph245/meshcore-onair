@@ -25,11 +25,11 @@ const observerActivityLimits = Object.freeze({
   visibleMs: 24 * 60 * 60 * 1000,
 });
 const radioParameterMaxAge = 24 * 60 * 60 * 1000;
-const headerRadioFields = ['frequency_hz', 'bandwidth_hz', 'spreading_factor', 'coding_rate'];
+const observerRadioFields = ['frequency_hz', 'bandwidth_hz', 'spreading_factor', 'coding_rate'];
 const radioNumber = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 6, useGrouping: false});
 
 function renderObserverStatus(activity, readings, radios, connected, now = Date.now()) {
-  const container = document.getElementById('noise-floor');
+  const container = document.getElementById('observer-status-list');
   const observers = new Map();
   for (const [id, contact] of Object.entries(activity)) {
     const age = now - contact.last_contact * 1000;
@@ -37,6 +37,17 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
       observers.set(id, {origin: contact.origin, offline: age >= observerActivityLimits.activeMs});
     }
   }
+  const empty = document.getElementById('observer-status-empty');
+  const hasObservers = observers.size > 0;
+  if (empty.hidden !== hasObservers) empty.hidden = hasObservers;
+  for (const [id, row] of observerStatusRows) {
+    if (!observers.has(id)) {
+      row.element.remove();
+      observerStatusRows.delete(id);
+    }
+  }
+  if (!observers.size) return;
+
   const latestNoise = new Map();
   for (const reading of readings) {
     if (!noiseObserverActive(reading, now)) continue;
@@ -50,41 +61,25 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
   }
   const profiles = new Map(radios.map(radio => [radio.origin_id, radio]));
 
-  if (!observers.size) {
-    if (observerStatusRows.size) {
-      container.textContent = 'Noise Floor: —';
-      observerStatusRows.clear();
-    }
-    return;
-  }
-  if (!observerStatusRows.size) container.textContent = '';
-  for (const [id, row] of observerStatusRows) {
-    if (!observers.has(id)) {
-      row.element.remove();
-      observerStatusRows.delete(id);
-    }
-  }
   for (const [id, {origin, offline}] of observers) {
     const radio = profiles.get(id);
     const reading = latestNoise.get(id);
     const observer = {origin_id: id || null, origin: origin || reading?.origin || radio?.origin};
-    const aged = radio && headerRadioFields.some(field =>
+    const aged = radio && observerRadioFields.some(field =>
       radio.field_times[field] != null && radio.field_times[field] * 1000 <= now - radioParameterMaxAge);
     const noise = connected ? reading?.noise_floor : null;
     const noiseAt = reading?.status_at || reading?.received_at;
     let row = observerStatusRows.get(id);
     if (!row) {
-      const element = text('span', '', 'observer-status-row');
-      const reading = text('span', '', 'observer-reading');
-      const label = text('span', '', 'observer-name');
-      const noiseReading = text('span', '');
-      const profile = text('span', '', 'observer-radio');
+      const element = text('article', '', 'observer-status-row');
+      const label = text('h3', '', 'observer-name');
+      const noiseReading = text('div', '', 'observer-reading');
+      const profile = text('div', '', 'observer-radio');
       const band = text('span', '');
       const sf = text('strong', '');
       const rate = text('span', '');
-      reading.append(label, noiseReading);
       profile.append(band, sf, rate);
-      element.append(reading, profile);
+      element.append(label, noiseReading, profile);
       container.append(element);
       row = {element, label, noiseReading, band, sf, rate};
       observerStatusRows.set(id, row);
@@ -94,7 +89,7 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
     row.signature = signature;
     row.element.classList.toggle('observer-offline', offline);
     const fields = radio?.profile || {};
-    const hasRadio = headerRadioFields.some(field => fields[field] != null);
+    const hasRadio = observerRadioFields.some(field => fields[field] != null);
     const suffix = radio?.ambiguous ? ' · widersprüchlich' : aged ? ' · veraltet'
       : hasRadio && !connected ? ' · zuletzt gemeldet' : '';
     const freq = fields.frequency_hz == null ? 'Frequenz —' : `${radioNumber.format(fields.frequency_hz / 1e6)} MHz`;
@@ -103,12 +98,12 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
     const band = hasRadio ? `${freq} · ${bw} · ` : `Funkprofil unbekannt${suffix}`;
     const sf = hasRadio ? `SF${fields.spreading_factor ?? ' —'}` : '';
     const rate = hasRadio ? ` · CR ${fields.coding_rate == null ? '—' : '4/' + fields.coding_rate}${suffix}` : '';
-    const noiseValue = `· ${measurement(noise, 'dBm')}${offline ? ' · Offline' : ''}`;
+    const noiseValue = `Noise Floor: ${measurement(noise, 'dBm')}${offline ? ' · Offline' : ''}`;
     for (const [element, value] of [[row.label, label], [row.noiseReading, noiseValue],
                                    [row.band, band], [row.sf, sf], [row.rate, rate]]) {
       if (element.textContent !== value) element.textContent = value;
     }
-    const details = [`${observerLabel(observer)} ${noiseValue}`, band + sf + rate];
+    const details = [observerLabel(observer), noiseValue, band + sf + rate];
     if (noiseAt) details.push(`Noise Floor · ${new Date(noiseAt).toLocaleString('de-DE')}`);
     if (radio) {
       details.push(`Letzte Profilangabe · ${new Date(radio.last_confirmed_at * 1000).toLocaleString('de-DE')}`);

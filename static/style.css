@@ -37,31 +37,26 @@ tr.packet td{vertical-align:top}td.message{white-space:pre-wrap;overflow-wrap:an
 .snr-reading{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.snr-bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px}.snr-bars>span{width:4px;height:5px;background:var(--track);border-radius:1px}.snr-bars>span:nth-child(2){height:9px}.snr-bars>span:nth-child(3){height:14px}.snr-level-1{color:#f87171}.snr-level-2{color:#fb923c}.snr-level-3{color:#4ade80}.snr-bars>.active{background:currentColor}:root[data-theme="light"] .snr-level-1{color:#c62828}:root[data-theme="light"] .snr-level-2{color:#b45309}:root[data-theme="light"] .snr-level-3{color:#15803d}
 
 .noise-observer{padding:12px 0;border-top:1px solid var(--border)}.noise-observer h3{font-size:13px;overflow-wrap:anywhere}
-#noise-floor {
-  display: flex;
-  flex: 1 1 0;
-  flex-wrap: wrap;
-  gap: 3px 14px;
-  min-width: 0;
+#observer-status-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
 }
 .observer-status-row {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  align-content: start;
+  gap: 6px;
   min-width: 0;
-  max-width: 100%;
-  line-height: 1.25;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  line-height: 1.5;
 }
-.observer-reading { display: flex; gap: 4px; white-space: nowrap; }
-.observer-reading > :last-child { flex: none; }
-.observer-name, .observer-radio {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.observer-name { margin: 0; color: var(--strong); font-size: 13px; }
 .observer-radio { color: var(--radio); }
 .observer-radio strong { color: var(--strong); }
-.observer-offline, .observer-offline .observer-radio { color: var(--muted); }
+.observer-offline, .observer-offline .observer-name, .observer-offline .observer-radio { color: var(--muted); }
 .observer-offline .observer-radio strong { color: inherit; }
 
 #raw-output{flex:1;min-height:0;min-width:0;margin:12px 0 0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;color:var(--fg);background:var(--bg);border:1px solid var(--border);padding:12px;tab-size:4}
@@ -147,7 +142,7 @@ body:has(#panel-meshlive:not([hidden]))>main{flex:1;min-height:0}
   body:has(#panel-meshlive:not([hidden]))>header h1{font-size:14px}
   body:has(#panel-meshlive:not([hidden])) #connection{grid-column:1;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   body:has(#panel-meshlive:not([hidden])) #theme-toggle{grid-column:2;grid-row:1 / 3;min-height:44px}
-  body:has(#panel-meshlive:not([hidden])) #noise-floor,body:has(#panel-meshlive:not([hidden]))>.toolbar,body:has(#panel-meshlive:not([hidden]))>footer{display:none}
+  body:has(#panel-meshlive:not([hidden]))>.toolbar,body:has(#panel-meshlive:not([hidden]))>footer{display:none}
   body:has(#panel-meshlive:not([hidden]))>.tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 8px;gap:4px;scrollbar-width:thin}
   body:has(#panel-meshlive:not([hidden]))>.tabs button{flex-shrink:0;min-height:44px;padding:8px 12px}
   body:has(#panel-meshlive:not([hidden]))>main{overflow:hidden}
@@ -208,7 +203,6 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   .tabs [role="tab"]{flex-shrink:0;min-height:44px;padding:8px 12px}
   header{gap:8px;padding:8px;flex-wrap:wrap}
   header>*{min-width:0}
-  #noise-floor{flex-basis:100%;order:1}
   .toolbar{gap:8px;flex-wrap:wrap;padding:6px 8px}
   .toolbar>#counts{flex:1 1 160px}
   button,summary{min-height:44px;touch-action:manipulation}
@@ -239,7 +233,6 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   header h1{font-size:14px}
   #connection{grid-column:1;font-size:10px}
   #theme-toggle{grid-column:2;grid-row:1 / 3;min-height:44px}
-  #noise-floor{grid-column:1 / -1;font-size:10px}
   body:has(:is(#panel-live,#panel-raw,#panel-map):not([hidden]))>footer{display:none}
   #panel-raw>p{margin:6px 0;font-size:11px}
   #raw-output{flex:1 0 140px}
@@ -271,7 +264,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   body>header,body:has(#panel-meshlive:not([hidden]))>header{
     grid-column:2;grid-row:1;display:flex;gap:4px;padding:4px;min-width:0;
   }
-  body>header :is(h1,#noise-floor){display:none}
+  body>header h1{display:none}
   body>header #connection{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   body>.toolbar{grid-column:3;grid-row:1;padding:4px;flex-wrap:nowrap}
   body>.toolbar>#counts,body>footer{display:none}
