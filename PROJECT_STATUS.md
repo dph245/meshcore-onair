@@ -1,5 +1,16 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 4
+
+Stand 30.11.2026. `/mobile` nutzt den sequenzierten WebSocket als Signal
+für gebündelte Archivabrufe. Die Kanalliste zeigt die letzte öffentliche
+Empfangszeit. Verlauf und offene Empfangsdetails ergänzen Archivbelege
+gezielt und erhalten den sichtbaren Ausschnitt. Verbindungsstatus und
+Wiederaufnahme sind in der mobilen Ansicht sichtbar. Im 60-Sekunden-Replay
+entfielen 22,4 MB unkomprimiertes JSON auf WebSocket-Deltas und 2,8 kB auf
+fünf zusätzliche Archivantworten.
+[Verhalten, Messung und Abnahme](docs/onair-mobile.md#sprint-4--live-aktualisierung).
+
 ## OnAir Mobile, Sprint 3
 
 Stand 30.11.2026. Nachrichten öffnen eine mobile Detailansicht mit

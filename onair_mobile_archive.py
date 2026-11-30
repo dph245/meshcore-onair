@@ -31,10 +31,15 @@ NEWER_SQL = TIME_SQL.format(op='>', order='ASC')
 
 _cursors = Fernet(Fernet.generate_key())
 _detail_cursors = Fernet(Fernet.generate_key())
+_live_cursors = Fernet(Fernet.generate_key())
 
 
 class StaleMobileCursor(ValueError):
     pass
+
+
+def _watermark(db):
+    return db.execute('SELECT coalesce(max(id),0) FROM packets').fetchone()[0]
 
 
 def _read(db, sql, args):
@@ -147,7 +152,7 @@ class _Page:
                     raise StaleMobileCursor
                 position = (high, self.snapshot)
         if phase == 'newer' and position == seed:
-            return edge == seed, None
+            return edge, None
         return None, (phase, position, edge)
 
     def summary(self, seed, identity, packet, *, detail=False):
@@ -202,7 +207,7 @@ def messages(db, channel, cursor=None):
             phase, position, edge = progress
             progress = (phase, tuple(position), tuple(edge))
     else:
-        snapshot = db.execute('SELECT coalesce(max(id),0) FROM packets').fetchone()[0]
+        snapshot = _watermark(db)
         upper, progress = snapshot, None
 
     state = _Page(db, channel, snapshot, policy)
@@ -219,10 +224,10 @@ def messages(db, channel, cursor=None):
                 identity = _identity(decoded) if decoded and isinstance(decoded.get('group_text'), str) else None
                 if identity is not None:
                     seed = (received, ident)
-                    is_anchor, progress = state.anchor(seed, identity, progress)
+                    anchor, progress = state.anchor(seed, identity, progress)
                     if progress:
                         break
-                    if is_anchor:
+                    if anchor == seed:
                         if len(items) == PAGE_LIMIT:
                             progress = ('newer', seed, seed)
                             next_group = True
@@ -241,8 +246,73 @@ def messages(db, channel, cursor=None):
     next_cursor = None
     if has_more:
         next_cursor = _encode(_cursors, (channel, revision, snapshot, upper, progress))
-    return dict(items=items, next_cursor=next_cursor,
-                search_limited=bool(has_more and not next_group))
+    result = dict(items=items, next_cursor=next_cursor,
+                  search_limited=bool(has_more and not next_group))
+    if not cursor:
+        latest = _latest(db, channel, snapshot, policy)
+        result['live_cursor'] = _encode(_live_cursors, (channel, revision, snapshot, latest))
+        result['latest'] = latest
+    return result
+
+
+def _text_identity(packet):
+    decoded = packet['decoded'] if packet else {}
+    return _identity(decoded) if isinstance(decoded.get('group_text'), str) else None
+
+
+def _latest(db, channel, snapshot, policy):
+    state = _Page(db, channel, snapshot, policy)
+    for _, received, raw in db.execute(CHANNEL_SQL, (channel, snapshot, BATCH)):
+        if _text_identity(state.packet(raw)) is not None:
+            return received
+    return None
+
+
+def activity(db, channels):
+    policy, _ = _snapshot_policy(db)
+    snapshot = _watermark(db)
+    return {channel: _latest(db, channel, snapshot, policy) for channel in channels}
+
+
+def live_messages(db, channel, cursor):
+    """Refresh only anchors affected by newly committed channel rows."""
+    policy, revision = _snapshot_policy(db)
+    name, old_revision, before, latest = _decode(_live_cursors, cursor)
+    snapshot = _watermark(db)
+    if (channel, revision) != (name, old_revision) or snapshot < before:
+        raise StaleMobileCursor
+    rows = _read(db, """SELECT id,received,packet_json FROM packets INDEXED BY packets_channel_id
+        WHERE channel=? AND id>? AND id<=? AND kind='GRP_TXT' ORDER BY id LIMIT ?""",
+                 (channel, before, snapshot, BATCH + 1))
+    if len(rows) > BATCH:
+        return {'reset': True}
+    state = _Page(db, channel, snapshot, policy)
+    changed = {}
+    for ident, received, raw in rows:
+        packet = state.packet(raw)
+        identity = _text_identity(packet)
+        if identity is None:
+            continue
+        if latest is not None and received < latest:
+            # A clock reversal can change existing anchors, not just their totals.
+            return {'reset': True}
+        latest = received
+        if ident in state.non_anchors:
+            continue
+        seed = (received, ident)
+        anchor, progress = state.anchor(seed, identity, None)
+        if progress or state.work >= SCAN_BUDGET:
+            return {'reset': True}
+        if anchor[1] not in changed:
+            if anchor != seed:
+                raw = db.execute('SELECT packet_json FROM packets WHERE id=?', (anchor[1],)).fetchone()[0]
+                packet = state.packet(raw)
+            item = state.summary(anchor, identity, packet)
+            item['new'] = anchor[1] > before
+            item['detail_cursor'] = _encode(_detail_cursors, (channel, revision, snapshot, anchor[1], None))
+            changed[anchor[1]] = item
+    return dict(items=list(changed.values()), latest=latest,
+                live_cursor=_encode(_live_cursors, (channel, revision, snapshot, latest)))
 
 
 def _signal(value):
@@ -282,12 +352,16 @@ def _receptions(db, rows):
     return items, hops
 
 
-def receptions(db, channel, ident, cursor):
+def receptions(db, channel, ident, cursor, live=False, renew=False):
     """Read chronological receptions for an anchor issued by messages()."""
     policy, revision = _snapshot_policy(db)
     name, old_revision, snapshot, anchor_id, after = _decode(_detail_cursors, cursor)
-    if (channel, revision, ident) != (name, old_revision, anchor_id):
+    if (channel, ident) != (name, anchor_id) or (old_revision != revision and not renew):
         raise StaleMobileCursor
+    if renew:
+        if live or after is not None:
+            raise StaleMobileCursor
+        snapshot = _watermark(db)
     row = db.execute("""SELECT received,packet_json FROM packets
         WHERE id=? AND id<=? AND channel=? AND kind='GRP_TXT'""", (ident, snapshot, channel)).fetchone()
     state = _Page(db, channel, snapshot, policy)
@@ -298,6 +372,31 @@ def receptions(db, channel, ident, cursor):
 
     seed = (row[0], ident)
     high = seed[0] + WINDOW_SECONDS
+    if renew:
+        anchor, progress = state.anchor(seed, identity, None)
+        if progress or anchor != seed:
+            raise StaleMobileCursor
+        state.work = 0
+    if live:
+        current = _watermark(db)
+        if after is not None or current < snapshot:
+            raise StaleMobileCursor
+        refreshed = _encode(_detail_cursors, (channel, revision, current, ident, None))
+        candidates = _read(db, """SELECT id,received,packet_json FROM packets INDEXED BY packets_received
+            WHERE received BETWEEN ? AND ? AND id>? AND id<=? AND channel=? AND kind='GRP_TXT'
+            ORDER BY received,id LIMIT ?""", (seed[0], high, snapshot, current, channel, COUNT_BUDGET + 1))
+        if len(candidates) > COUNT_BUDGET:
+            return {'reset': True, 'live_cursor': refreshed}
+        rows = [(row_id, received, match) for row_id, received, raw in candidates
+                if (match := state.match(raw, identity))]
+        items, hops = _receptions(db, rows)
+        result = dict(items=items, hops=hops, live_cursor=refreshed)
+        if rows:
+            state.snapshot = current
+            result['message'] = state.summary(seed, identity, packet, detail=True)
+            result['message']['channel'] = channel
+        return result
+
     rows = []
     message = None
     if after is None:
@@ -332,4 +431,6 @@ def receptions(db, channel, ident, cursor):
     result = dict(items=items, hops=hops, next_cursor=next_cursor, search_limited=search_limited)
     if message is not None:
         result['message'] = message
+    if renew:
+        result['live_cursor'] = _encode(_detail_cursors, (channel, revision, snapshot, ident, None))
     return result

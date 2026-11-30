@@ -34,6 +34,8 @@ from onair_neighbors import (record_path, record_path_pairs, rebuild_path_pairs,
                              neighbor_summary, neighbor_page, neighbor_map)
 from onair_distance import INDEX_SQL, analyze as analyze_distance, response as distance_response
 import onair_admin_history as admin_history
+from onair_mobile_archive import activity as mobile_activity
+from onair_mobile_archive import live_messages as mobile_live_messages
 from onair_mobile_archive import messages as mobile_messages
 from onair_mobile_archive import receptions as mobile_receptions
 from onair_positions import (MODES as POSITION_MODES, backup_before_migration,
@@ -948,9 +950,17 @@ class Archive:
         with self.connect() as db:
             return mobile_messages(db, channel, cursor)
 
-    def mobile_receptions(self, channel, ident, cursor):
+    def mobile_receptions(self, channel, ident, cursor, live=False, renew=False):
         with self.connect() as db:
-            return mobile_receptions(db, channel, ident, cursor)
+            return mobile_receptions(db, channel, ident, cursor, live, renew)
+
+    def mobile_activity(self, channels):
+        with self.connect() as db:
+            return mobile_activity(db, channels)
+
+    def mobile_live_messages(self, channel, cursor):
+        with self.connect() as db:
+            return mobile_live_messages(db, channel, cursor)
 
     def search(self, q='', kind='', channel='', observer_hash='', since=None, until=None, before=None, limit=50):
         clauses, args = [], []

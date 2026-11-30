@@ -20,7 +20,7 @@ MQTT-Subscriber bleibt der einzige Eingang.
 | --- | --- |
 | [`GET /api/channels`](../onair_web.py#L449) | Liefert alle konfigurierten Kanalnamen. Die Übersicht kann damit starten. Letzte Nachricht und Aktivitätszahlen würden eine eigene kompakte Abfrage erfordern. |
 | [`GET /api/archive`](../onair_web.py#L434) und [`Archive.search()`](../onair_archive.py#L945) | `kind=GRP_TXT&channel=…` liefert Empfangszeilen mit Archiv-ID. Detailkandidaten lassen sich zusätzlich nach `observer_hash`, `since` und `until` eingrenzen. `before`/`next_before` blättern nach Empfangs-ID, maximal 100 Zeilen je Antwort. Eine Seite kann mitten in einer Nachrichtengruppe enden. |
-| [`/ws?stream=delta`](../onair_web.py#L710) | Liefert einen Snapshot und sequenzierte Empfangsdeltas. Der Puffer fasst 500 Gruppen mit je bis zu 50 Empfangsdetails. Der Stream überträgt alle Pakettypen, Rohansicht und Status. Er eignet sich später als Aktualisierungssignal. Die Detailhistorie kommt aus dem Archiv. |
+| [`/ws?stream=delta`](../onair_web.py) | Liefert einen Snapshot und sequenzierte Empfangsdeltas. Der Puffer fasst 500 Gruppen mit je bis zu 50 Empfangsdetails. Mobile verwendet bestehende Deltas als Aktualisierungssignal. Die Detailhistorie kommt aus dem Archiv. |
 | [`onair_mqtt.py`](../onair_mqtt.py#L373), [`onair_channels.py`](../onair_channels.py#L47) und [`static/app.js`](../static/app.js#L753) | Der Server dekodiert `GRP_TXT` v0 mit lokal konfigurierten Schlüsseln. Die vorhandene Kanalliste demonstriert Archivpaging und Textausgabe. Ihre Gruppierung nach Observer-Hash zählt die bisher geladenen Empfänge. |
 | [`/api/map-nodes`](../onair_web.py#L625), [`onair_repeater_policy.py`](../onair_repeater_policy.py), [`onair_trace_positions.py`](../onair_trace_positions.py) | Wiederverwendbare öffentliche Karten- und Standortregeln. Ereignisbezogene Positionen brauchen eine Auflösung zur Zeit des einzelnen Empfangs. |
 
@@ -142,7 +142,7 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | 2a · Visueller Mobile-first-Prototyp | Historischer Stand der Designabnahme mit lokalen Testdaten. Die Gestaltung ist die Grundlage für Sprint 2b. |
 | 2b · Mobiles Archiv | Abgeschlossen. `/mobile` liest echte Archivnachrichten mit gruppenstabilem Paging. |
 | 3 · Empfangsdetails | Abgeschlossen. Antippbare Nachrichten öffnen die paginierten öffentlichen Empfangsbelege. |
-| 4 · Live | Reconnect, verspätete Archiv-Commits, Policy-Wechsel und doppelte Ereignisse testen. Datenvolumen und Desktop-Verhalten vergleichen. |
+| 4 · Live | Abgeschlossen. Kanalliste, Verlauf und Empfangsdetails aktualisieren sich aus dem Archiv. Reconnect, verspätete Commits, Policy-Wechsel, Wiederholungen und Scrollposition sind geprüft. |
 | 5 · Karte und Topologie | Beobachtete Pfade mit zeitbezogenen, freigegebenen Positionen darstellen. Mehrdeutige Hops, datierte Overrides und fehlende Abschnitte im Browser prüfen. |
 
 ### Designabnahme Sprint 2a
@@ -317,6 +317,90 @@ CSS-Pixel in beiden Farbschemata einschließlich Nachladen, Wiederholen
 nach Fehlern, Fokus und Scrollposition bei Zurück und Vorwärts. Die
 gerenderten Detailansichten wurden visuell geprüft. Der Python-Gesamtlauf
 meldete die bereits dokumentierten SQLite-`ResourceWarning`-Meldungen.
+
+## Sprint 4 · Live-Aktualisierung
+
+Mobile nutzt den bestehenden `/ws?stream=delta`. Nur dekodierte
+Group-Text-Empfänge markieren einen Kanal für den nächsten Archivabruf.
+Wiederholte Sequenzen und bereits verarbeitete Paketsignale lösen keinen
+Abruf aus. Ein Batch startet frühestens nach 1,25 Sekunden. Wenn der
+Writer noch nicht committed hat, kann `status.archive.saved` den
+ausstehenden Kanal erneut wecken. Pro Signalstand gibt es zusätzlich einen
+verzögerten Versuch. Nach 35 Sekunden endet die automatische Nachprüfung
+dieses Signals. Erneutes Öffnen der Ansicht, ein neuer Empfang, ein
+frischer Snapshot oder ein gemeldeter Archivfehler mit anschließender
+Erholung kann später gespeicherte Belege nachziehen.
+
+- Die sichtbare **Kanalliste** aktualisiert die letzte öffentliche
+  OnAir-Empfangszeit der betroffenen Kanäle über `/api/mobile/activity`.
+  Die Abfrage prüft höchstens 64 jüngste Kanalzeilen pro Kanal.
+- Der geöffnete **Nachrichtenverlauf** liest mit
+  `/api/archive/messages?live=true&channel=…&cursor=…` die seit seinem
+  letzten Archivstand neu gespeicherten Kanalzeilen. Er aktualisiert
+  vorhandene Zähler am Gruppenanker und hängt neue Gruppen an. Die
+  bestehende Korrelation bleibt inklusiv bis 30 Sekunden ab dem ersten
+  sichtbaren Empfang. Bei mehr als 64 neuen Kanalzeilen, erschöpftem
+  Suchbudget oder rückwärts laufender Empfangszeit lädt die Ansicht den
+  aktuellen Archivkopf erneut. Danach lassen sich ältere Nachrichten
+  über dessen Cursor laden.
+- **Empfangsdetails** lesen bei Änderungen ihres Ankers zusätzliche
+  Belege per `live=true` ab dem letzten Detailstand. Archiv-IDs
+  verhindern doppelte Zeilen. Manuell nachgeladene Seiten behalten ihre
+  ursprüngliche Archiv-Obergrenze. Wenn bei einem Policy-Wechsel ein
+  älterer geöffneter Anker außerhalb der frischen Listenseite liegt,
+  kann die API seinen signierten Cursor nach erneuter Prüfung erneuern.
+
+Am Ende des Verlaufs folgt der Ausschnitt neuen Nachrichten. Weiter oben
+bleibt der sichtbare Ausschnitt stehen. „Neue Nachrichten ↓“ springt auf
+Tipp ans Ende. Bei einem neu geladenen Archivkopf ist die Position auf
+die darin enthaltenen Zeilen begrenzt.
+
+Im Hintergrund pausieren WebSocket und Live-Abrufe. Bei Rückkehr,
+Reconnect oder Sequenzlücke beginnt der Stream mit einem Snapshot und
+Mobile zieht den Archivstand nach. Die Statusanzeige unterscheidet
+Verbindungsaufbau, getrennten Stream, pausierten Tab und getrennten
+MQTT-Empfang. Bei neuer öffentlicher Policy-Revision werden gespeicherte
+Ansichten verworfen und laufende Abrufe abgebrochen. Archivantworten
+verwenden weiterhin die öffentliche Leseregel und `Cache-Control: no-store`.
+
+### Messung und Abnahme
+
+60 Sekunden aus dem lokalen Archiv im Lesemodus, bis Paket-ID 2.770.708.
+76 archivierte Pakete, davon 23 dekodierte Empfänge in `Public`. Der
+Replay nutzte den bestehenden Dashboard-Encoder mit 46 Live-Gruppen im
+Snapshot und 2.035 Noise-Samples im Status. Der Browser bekam die
+reproduzierten Frames im 250-ms-Takt. Eine temporäre SQLite-Datei erhielt
+die Archivzeilen in Fünf-Sekunden-Batches. Chromium lief mit
+Touch-Emulation bei 393 × 852 CSS-Pixeln und geöffnetem `Public`-Verlauf.
+
+| Messgröße | Ergebnis |
+| --- | ---: |
+| WebSocket-Snapshot, UTF-8 | 1.908.123 B |
+| 48 WebSocket-Deltas, UTF-8 | 22.412.980 B |
+| Zusätzliche Archivabrufe nach dem Einstieg | 5 / 2.845 B JSON |
+| Nachrichtenzeilen | 1 eingefügt, 0 entfernt, 4 Zählertextänderungen |
+| Chromium Layout / Stilberechnung / JavaScript | 1,04 / 0,50 / 21,86 ms |
+
+Die Bytezahlen enthalten weder HTTP- und WebSocket-Header noch TLS.
+Je Frame separat mit gzip komprimiert ergaben sich 118.894 B für den
+Snapshot und 1.747.738 B für die Deltas. Das ist ein Offline-Vergleich.
+Die ausgehandelte WebSocket-Kompression am Proxy wurde hier nicht
+gemessen. Mobile und Desktop abonnieren dieselben Frames. Der Stream
+ist für ein mobiles Änderungssignal unverhältnismäßig groß, vor allem
+wegen der wiederholten Noise-Historie und der mitgelieferten Paketdaten.
+Vorschlag für einen eigenen Folgeschritt ist ein optionales schlankes
+WebSocket-Profil mit Sequenz, Verbindungsstatus, Policy-Revision und
+betroffenen Kanälen bzw. Archivfortschritt. Dafür reichen Metadaten ohne
+Rohpakete und vollständige Statushistorie.
+
+Die 307 Python-Tests, der Chromium-Live-Test für Mobile und die
+Desktop-Live-Regression bestanden. Chromium prüfte auch das bestehende
+Archiv- und Detail-Layout bei 360, 393 und 430 CSS-Pixeln in beiden
+Farbschemata. Der Live-Test deckt doppelte Ereignisse, verspätete
+Commits, geöffnete Details, eine überholte HTTP-Antwort beim
+Policy-Wechsel, Verbindungsabbruch, Sequenzlücke, Wiederaktivierung,
+Kanallisten-Aktualisierung sowie Scrollposition und Sprunghinweis ab.
+Die Tests liefen lokal mit Touch-Emulation.
 
 ## Prüfung in Sprint 0
 

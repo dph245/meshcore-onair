@@ -85,3 +85,4 @@ tests/*
 !tests/browser_trace_links.py
 !tests/test_mobile_archive.py
 !tests/browser_mobile_archive.py
+!tests/browser_mobile_live.py

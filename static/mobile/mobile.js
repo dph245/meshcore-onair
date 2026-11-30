@@ -6,14 +6,19 @@
   const channelsTab = document.querySelector('#channels-tab');
   const themeToggle = document.querySelector('#theme-toggle');
   const themeLabel = document.querySelector('#theme-label');
+  const connection = document.querySelector('#connection');
+  const newMessages = document.querySelector('#new-messages');
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
   const themeKey = 'onair-mobile-theme';
   const archives = new Map();
+  const activity = new Map();
+  const signals = new Map();
   const tones = ['mint', 'blue', 'violet', 'sand'];
   const dateFormat = new Intl.DateTimeFormat('de-DE', {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
   const dayFormat = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' });
+  const shortDate = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
   const timeFormat = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
   const receptionFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'medium' });
   const numberFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
@@ -22,6 +27,8 @@
   let channelScroll = 0;
   let savedDetail;
   let theme;
+  let epoch = 0;
+  let activityEpoch = -1;
 
   function node(tag, className, ...children) {
     const element = document.createElement(tag);
@@ -66,15 +73,34 @@
       row.replaceChildren(
         node('span', `channel-icon ${tones[index % tones.length]}`, '#'),
         node('span', 'channel-name', name),
-        node('span', 'channel-end', node('span', 'chevron')));
+        node('span', 'channel-end', node('time', 'channel-activity'), node('span', 'chevron')));
       row.firstChild.setAttribute('aria-hidden', 'true');
       row.dataset.channel = name;
+      paintActivity(row, activity.get(name));
       list.append(node('li', '', row));
     }
     return node('section', 'channels',
       node('div', 'section-title', heading, node('span', 'section-count',
         `${channels.length} ${channels.length === 1 ? 'Kanal' : 'Kanäle'}`)),
       channels.length ? list : notice('Keine Kanäle verfügbar.'));
+  }
+
+  function paintActivity(row, received) {
+    const time = row.querySelector('time');
+    if (received == null) {
+      time.hidden = true;
+      time.removeAttribute('datetime');
+      time.textContent = '';
+      return;
+    }
+    const date = new Date(received * 1000);
+    const stamp = date.toISOString();
+    if (time.dateTime === stamp) return;
+    time.dateTime = stamp;
+    time.textContent = dayFormat.format(date) === dayFormat.format(new Date())
+      ? timeFormat.format(date) : shortDate.format(date);
+    time.title = 'Letzter OnAir-Empfang';
+    time.hidden = false;
   }
 
   async function loadChannels(view) {
@@ -84,6 +110,7 @@
       if (current !== view) return;
       channels = result.channels;
       showChannels(view);
+      scheduleSync();
     } catch {
       if (current === view) screen.replaceChildren(
         notice('Kanäle konnten nicht geladen werden.', () => loadChannels(view)));
@@ -97,6 +124,31 @@
       const row = [...screen.querySelectorAll('.channel-row')].find(item => item.dataset.channel === view.from);
       (row || screen.querySelector('h1')).focus({ preventScroll: true });
     }
+  }
+
+  function atEnd() {
+    return screen.scrollHeight - screen.clientHeight - screen.scrollTop <= 12;
+  }
+
+  function visibleAnchor(container) {
+    const top = screen.getBoundingClientRect().top;
+    let start = 0, end = container.children.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      if (container.children[middle].getBoundingClientRect().bottom <= top) start = middle + 1;
+      else end = middle;
+    }
+    const element = container.children[start];
+    const offset = element?.getBoundingClientRect().top;
+    return () => {
+      if (element?.isConnected) screen.scrollTop += element.getBoundingClientRect().top - offset;
+    };
+  }
+
+  function updateNewMessages() {
+    const archive = !current.message && current.archive;
+    if (archive && atEnd()) archive.hasNew = false;
+    newMessages.hidden = !archive?.hasNew;
   }
 
   function counter(count, complete, singular, plural) {
@@ -135,9 +187,8 @@
     return row;
   }
 
-  function timelineItems(messages) {
+  function timelineItems(messages, day) {
     const fragment = document.createDocumentFragment();
-    let day;
     for (const message of messages) {
       const date = new Date(message.first_received * 1000);
       const key = dayFormat.format(date);
@@ -173,10 +224,13 @@
       screen.append(view.empty);
     }
     screen.scrollTop = initial ? screen.scrollHeight : archive.scroll;
+    updateNewMessages();
   }
 
   async function loadPage(view, older = false) {
     const { archive } = view;
+    const started = epoch;
+    view.busy = true;
     const params = new URLSearchParams({ channel: view.channel });
     if (older) {
       params.set('cursor', archive.cursor);
@@ -189,13 +243,26 @@
     try {
       const result = await request(`/api/archive/messages?${params}`, view);
       if (current !== view) return;
-      const added = result.items.reverse();
+      const added = result.items.reverse().map(item => {
+        const refreshed = archive.patches.get(item.id);
+        archive.patches.delete(item.id);
+        return refreshed || item;
+      }).filter(item => !archive.byId.has(item.id));
+      for (const item of added) archive.byId.set(item.id, item);
       archive.messages = added.concat(archive.messages);
       archive.cursor = result.next_cursor;
       archive.limited = result.search_limited;
       if (!older) {
+        Object.assign(archive, { liveCursor: result.live_cursor, latest: result.latest, epoch: started });
         archives.set(view.channel, archive);
-        showArchive(view, true);
+        archive.scroll = view.restore?.timeline ?? 0;
+        showArchive(view, view.restore?.timeline == null || view.restore.tail);
+        if (view.message) {
+          if (startDetail(view)) return;
+          if (view.restore?.token && startDetail(view, view.restore.token, true)) return;
+          missingDetail(view);
+        }
+        view.restore = null;
         return;
       }
 
@@ -217,10 +284,14 @@
     } catch (error) {
       if (current !== view) return;
       if (error.status === 409) {
-        archives.clear();
-        screen.replaceChildren(notice('Der Archivstand hat sich geändert.', () => render(view.channel)));
+        invalidate();
       } else if (older) pagingControls(view, true);
       else screen.replaceChildren(notice('Nachrichten konnten nicht geladen werden.', () => loadPage(view)));
+    } finally {
+      if (current === view && !view.loadingDetail) {
+        view.busy = false;
+        scheduleSync();
+      }
     }
   }
 
@@ -262,11 +333,14 @@
       ['Observer', observers.size, message.observers, message.observers_complete, missingObserver],
       ['Pfadfolgen', paths.size, message.paths, message.paths_complete, missingPath],
     ];
-    view.summary.replaceChildren(...metrics.map(([label, loaded, counted, complete, missing]) => {
+    metrics.forEach(([label, loaded, counted, complete, missing], index) => {
       const total = cursor ? Math.max(loaded, counted) : loaded;
       const partial = cursor ? !complete : missing;
-      return node('li', '', node('strong', '', `${partial ? '≥ ' : ''}${total}`), label);
-    }));
+      const value = `${partial ? '≥ ' : ''}${total}`;
+      const count = view.summary.children[index]?.firstChild;
+      if (!count) view.summary.append(node('li', '', node('strong', '', value), label));
+      else if (count.textContent !== value) count.textContent = value;
+    });
   }
 
   function detailPaging(view, error = false) {
@@ -299,8 +373,34 @@
     screen.scrollTop = 0;
   }
 
+  function addReceptions(view, result) {
+    const { detail, receptions } = view;
+    for (const item of result.items) {
+      if (detail.ids.has(item.id)) continue;
+      detail.ids.add(item.id);
+      detail.received++;
+      if (item.origin_id) detail.observers.add(item.origin_id);
+      else detail.missingObserver = true;
+      if (item.hops) detail.paths.add(item.hops.join('/'));
+      else detail.missingPath = true;
+      const row = receptionRow(item, detail.message.first_received, result.hops);
+      row.dataset.received = item.received_at;
+      row.dataset.id = item.id;
+      let start = 0, end = receptions.children.length;
+      while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        const { received, id } = receptions.children[middle].dataset;
+        if (+received < item.received_at || (+received === item.received_at && +id < item.id)) start = middle + 1;
+        else end = middle;
+      }
+      receptions.insertBefore(row, receptions.children[start] || null);
+    }
+    detailCounts(view);
+  }
+
   async function loadDetail(view, more = false) {
     const { detail } = view;
+    view.busy = view.loadingDetail = true;
     if (more) {
       const control = view.paging.querySelector('button');
       control.disabled = true;
@@ -309,8 +409,9 @@
     } else screen.replaceChildren(status('Empfangsdetails werden geladen …'));
     try {
       const params = new URLSearchParams({ channel: view.channel, cursor: detail.cursor });
+      if (detail.renew) params.set('renew', 'true');
       const result = await request(`/api/archive/messages/${view.message}/receptions?${params}`, view);
-      if (view !== current) return;
+      if (view !== current || detail !== view.detail) return;
       if (!more && savedDetail?.detail.token === detail.token) {
         // The fresh request validates the policy before restoring history content.
         const { detail, section, summary, receptions, paging, scroll } = savedDetail;
@@ -322,32 +423,53 @@
         return;
       }
       if (!more) {
+        if (detail.renew) {
+          detail.token = detail.liveCursor = result.live_cursor;
+          detail.renew = false;
+        }
         detail.message = result.message;
         showDetail(view);
       }
       detail.cursor = result.next_cursor;
       detail.limited = result.search_limited;
-      detail.received += result.items.length;
-      for (const item of result.items) {
-        if (item.origin_id) detail.observers.add(item.origin_id);
-        else detail.missingObserver = true;
-        if (item.hops) detail.paths.add(item.hops.join('/'));
-        else detail.missingPath = true;
-        view.receptions.append(receptionRow(item, detail.message.first_received, result.hops));
-      }
-      detailCounts(view);
+      const restore = visibleAnchor(view.receptions);
+      addReceptions(view, result);
       detailPaging(view);
+      restore();
+      if (!more && view.restore?.detail != null) screen.scrollTop = view.restore.detail;
+      view.restore = null;
     } catch (error) {
-      if (view !== current) return;
+      if (view !== current || detail !== view.detail) return;
       if (error.status === 409) {
-        archives.clear();
-        savedDetail = null;
-        view.section = null;
-        screen.replaceChildren(notice('Der Archivstand hat sich geändert.',
-          () => history.back(), 'Nachrichten neu laden'));
+        if (!view.restore) invalidate();
+        else missingDetail(view);
       } else if (more) detailPaging(view, true);
-      else screen.replaceChildren(notice('Empfangsdetails konnten nicht geladen werden.', () => loadDetail(view)));
+      else screen.replaceChildren(notice('Empfangsdetails konnten nicht geladen werden.', () => {
+        const fresh = view.archive.byId.get(view.message)?.detail_cursor;
+        startDetail(view, fresh || detail.token, !fresh && detail.renew);
+      }));
+    } finally {
+      if (view === current) {
+        view.busy = view.loadingDetail = false;
+        scheduleSync();
+      }
     }
+  }
+
+  function startDetail(view, token = view.archive.byId.get(view.message)?.detail_cursor, renew = false) {
+    if (!token) return false;
+    view.detail = {
+      token, cursor: token, liveCursor: token, renew, ids: new Set(),
+      received: 0, observers: new Set(), paths: new Set(),
+    };
+    loadDetail(view);
+    return true;
+  }
+
+  function missingDetail(view) {
+    screen.replaceChildren(notice('Bitte die Nachricht erneut aus dem Archiv öffnen.',
+      () => history.back(), 'Zu den Nachrichten'));
+    view.timeline = view.section = null;
   }
 
   function navigate(channel, message = null) {
@@ -356,50 +478,334 @@
     render(channel, message);
   }
 
-  function render(channel = null, message = null) {
+  function render(channel = null, message = null, restore = null) {
     const previous = current;
     if (previous) {
       previous.controller.abort();
-      if (previous.message && previous.section) {
+      if (!restore && previous.message && previous.section) {
         previous.scroll = screen.scrollTop;
         savedDetail = previous;
       }
-      if (previous.channel && !previous.message && archives.has(previous.channel)) {
+      if (!restore && previous.channel && !previous.message && archives.has(previous.channel)) {
         previous.archive.scroll = screen.scrollTop;
       }
       if (!previous.channel) channelScroll = screen.scrollTop;
     }
 
     const archive = channel ? archives.get(channel) : null;
-    const view = current = { channel, message, archive, from: previous?.channel, controller: new AbortController() };
+    const view = current = { channel, message, archive, restore, from: previous?.channel,
+      controller: new AbortController() };
+    view.syncOnEntry = channel ? archive && hasUnseen(channel, archive.latest)
+      : channels?.some(name => hasUnseen(name, activity.get(name)));
+    cancelSync();
+    newMessages.hidden = true;
     back.hidden = title.hidden = !channel;
     brand.hidden = Boolean(channel);
     title.textContent = message ? 'Empfangsdetails' : channel && !channel.startsWith('#') ? `# ${channel}` : channel || '';
     channelsTab.setAttribute('aria-current', channel ? 'location' : 'page');
 
-    if (message) {
-      const group = archive?.messages.find(item => item.id === message);
-      if (group) {
-        view.detail = {
-          token: group.detail_cursor, cursor: group.detail_cursor,
-          received: 0, observers: new Set(), paths: new Set(),
-        };
-        loadDetail(view);
-      } else screen.replaceChildren(notice('Bitte die Nachricht erneut aus dem Archiv öffnen.',
-        () => history.back(), 'Zu den Nachrichten'));
+    if (channel && !archive) {
+      view.archive = { messages: [], byId: new Map(), patches: new Map(), scroll: 0 };
+      loadPage(view);
+    } else if (message) {
+      if (!startDetail(view)) missingDetail(view);
       title.focus({ preventScroll: true });
     } else if (channel) {
-      if (archive) showArchive(view, false);
-      else {
-        view.archive = { messages: [], scroll: 0 };
-        loadPage(view);
-      }
+      showArchive(view, false);
       if (previous) {
         const trigger = document.querySelector(`#message-${previous.message} button`);
         (trigger || title).focus({ preventScroll: true });
       }
     } else if (channels) showChannels(view);
     else loadChannels(view);
+    scheduleSync();
+  }
+
+  const batchDelay = 1250;
+  const signalLifetime = 35000;
+  let socket, sequence, streamStatus, policyStatus, mqttConnected;
+  let dropped, catchCommitUntil = 0;
+  let reconnectTimer, handshakeTimer, reconnectDelay = 1000;
+  let syncTimer, syncDue, syncController, nextSync = 0;
+  let wake = 0, signalVersion = 0;
+  let pageActive = true;
+
+  function restorePosition(view) {
+    return {
+      timeline: view.message ? view.archive?.scroll : screen.scrollTop,
+      detail: view.message ? screen.scrollTop : null,
+      token: view.detail?.token,
+      tail: !view.message && atEnd(),
+    };
+  }
+
+  function invalidate() {
+    const restore = restorePosition(current);
+    archives.clear();
+    savedDetail = null;
+    activity.clear();
+    activityEpoch = -1;
+    epoch++;
+    render(current.channel, current.message, restore);
+  }
+
+  function hasUnseen(name, latest) {
+    const signal = signals.get(name);
+    return signal && (latest == null || signal.time > latest || (signal.clockReversed && signal.time !== latest));
+  }
+
+  function pending(name, latest) {
+    return performance.now() < signals.get(name)?.until && hasUnseen(name, latest);
+  }
+
+  function needsSync(view) {
+    if (view.channel) {
+      const { archive } = view;
+      return archive.liveCursor && (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)
+        || view.checkDetail);
+    }
+    return channels && (activityEpoch !== epoch || view.syncOnEntry
+      || channels.some(name => pending(name, activity.get(name))));
+  }
+
+  function cancelSync() {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    syncController?.abort();
+    syncController = null;
+  }
+
+  function scheduleSync(delay = batchDelay) {
+    if (sequence == null || document.hidden || !pageActive || current.busy || syncController || !needsSync(current)) return;
+    const due = Math.max(nextSync, performance.now() + delay);
+    if (syncTimer != null && syncDue <= due) return;
+    clearTimeout(syncTimer);
+    syncDue = due;
+    syncTimer = setTimeout(sync, Math.max(0, due - performance.now()));
+  }
+
+  function updateMessageCounters(row, message) {
+    if (!row) return;
+    const meta = row.querySelector('.message-meta').children;
+    const counts = [
+      counter(message.receptions, message.receptions_complete, 'Empfang', 'Empfänge'),
+      counter(message.paths, message.paths_complete, 'Pfadfolge', 'Pfadfolgen'),
+    ];
+    for (const [index, value] of counts.entries()) {
+      if (meta[index * 2].textContent !== value) meta[index * 2].textContent = value;
+    }
+  }
+
+  function applyMessages(view, items) {
+    if (!items.length) return;
+    const { archive, timeline } = view;
+    const onTimeline = !view.message && timeline;
+    const follow = onTimeline && atEnd();
+    const restore = onTimeline && !follow && visibleAnchor(timeline);
+    const added = [];
+    for (const item of items.sort((a, b) => a.id - b.id)) {
+      const previous = archive.byId.get(item.id);
+      if (item.id === view.message && view.section) view.checkDetail = true;
+      if (previous) {
+        Object.assign(previous, item);
+        if (onTimeline) updateMessageCounters(document.getElementById(`message-${item.id}`), item);
+      } else if (item.new) {
+        archive.byId.set(item.id, item);
+        archive.messages.push(item);
+        added.push(item);
+      } else archive.patches.set(item.id, item);
+    }
+    if (added.length) {
+      archive.hasNew = !follow;
+      if (onTimeline) {
+        const lastDate = timeline.lastElementChild?.querySelector('time')?.dateTime;
+        const day = lastDate && dayFormat.format(new Date(lastDate));
+        timeline.append(timelineItems(added, day).fragment);
+        view.empty?.remove();
+      }
+    }
+    if (follow) screen.scrollTop = screen.scrollHeight;
+    else if (restore) restore();
+    updateNewMessages();
+  }
+
+  async function sync() {
+    syncTimer = null;
+    const view = current;
+    if (view.busy || sequence == null || document.hidden || !pageActive || !needsSync(view)) return;
+    const controller = syncController = new AbortController();
+    const started = epoch;
+    const previousWake = wake;
+    nextSync = performance.now() + batchDelay;
+    try {
+      if (!view.channel) {
+        const params = new URLSearchParams();
+        if (activityEpoch === epoch) {
+          const check = view.syncOnEntry ? hasUnseen : pending;
+          for (const name of channels) if (check(name, activity.get(name))) params.append('channel', name);
+        }
+        const result = await request(`/api/mobile/activity?${params}`, { controller });
+        if (controller.signal.aborted) return;
+        for (const [name, latest] of Object.entries(result)) activity.set(name, latest);
+        for (const row of screen.querySelectorAll('.channel-row')) paintActivity(row, activity.get(row.dataset.channel));
+        activityEpoch = started;
+        view.syncOnEntry = false;
+      } else {
+        const { archive } = view;
+        if (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)) {
+          const params = new URLSearchParams({ channel: view.channel, cursor: archive.liveCursor, live: 'true' });
+          const result = await request(`/api/archive/messages?${params}`, { controller });
+          if (controller.signal.aborted) return;
+          if (result.reset) {
+            archives.delete(view.channel);
+            savedDetail = null;
+            render(view.channel, view.message, restorePosition(view));
+            return;
+          }
+          Object.assign(archive, { liveCursor: result.live_cursor, latest: result.latest, epoch: started });
+          view.syncOnEntry = false;
+          applyMessages(view, result.items);
+        }
+        if (view.checkDetail && !view.busy) {
+          const params = new URLSearchParams({ channel: view.channel, cursor: view.detail.liveCursor, live: 'true' });
+          const result = await request(`/api/archive/messages/${view.message}/receptions?${params}`, { controller });
+          if (controller.signal.aborted) return;
+          view.checkDetail = false;
+          if (result.reset) {
+            view.restore = restorePosition(view);
+            startDetail(view, result.live_cursor);
+            return;
+          }
+          view.detail.liveCursor = result.live_cursor;
+          view.detail.token = archive.byId.get(view.message)?.detail_cursor ?? view.detail.token;
+          if (result.items.length) {
+            const restore = visibleAnchor(view.receptions);
+            view.detail.message = result.message;
+            addReceptions(view, result);
+            restore();
+          }
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && error.status === 409) invalidate();
+    } finally {
+      if (syncController === controller) {
+        syncController = null;
+        if (previousWake !== wake) scheduleSync();
+        else if (view.retryVersion !== signalVersion) {
+          view.retryVersion = signalVersion;
+          scheduleSync(6000);
+        }
+      }
+    }
+  }
+
+  function setConnection(label, live = false) {
+    if (connection.textContent !== label) connection.textContent = label;
+    connection.toggleAttribute('data-live', live);
+  }
+
+  function receptionSignal(packet) {
+    const name = packet?.decoded?.group_channel;
+    if (packet?.direction !== 'rx' || typeof name !== 'string'
+      || typeof packet.decoded.group_text !== 'string' || typeof packet.received_at !== 'string') return false;
+    const stamp = packet.received_at;
+    // Date.parse truncates microseconds. Keep the fractional part for comparison with SQLite.
+    const whole = Date.parse(stamp.replace(/\.\d+/, ''));
+    const fraction = Number(stamp.match(/\.\d+/)?.[0] ?? 0);
+    const time = whole / 1000 + fraction;
+    if (!Number.isFinite(time)) return false;
+    const previous = signals.get(name);
+    if (previous && packet.number <= previous.number && time <= previous.time) return false;
+    signals.set(name, { number: packet.number, time, clockReversed: previous && time < previous.time,
+      until: performance.now() + signalLifetime });
+    return true;
+  }
+
+  function receive(event) {
+    let frame;
+    try { frame = JSON.parse(event.data); } catch { socket.close(); return; }
+    if (!Number.isSafeInteger(frame?.seq)) { socket.close(); return; }
+    if (sequence != null && frame.seq <= sequence) return;
+    const snapshot = frame.type === 'snapshot';
+    if (!snapshot && (frame.type !== 'delta' || sequence == null || frame.seq !== sequence + 1)) {
+      setConnection('Verbinden …');
+      sequence = null;
+      cancelSync();
+      socket.close();
+      return;
+    }
+    clearTimeout(handshakeTimer);
+    sequence = frame.seq;
+    if (snapshot) {
+      signals.clear();
+      reconnectDelay = 1000;
+      epoch++;
+    }
+    const status = frame.status ?? {};
+    const archive = status.archive;
+    const nextPolicy = ['public_policy_revision', 'public_view_revision'].map((key, index) =>
+      snapshot || Object.hasOwn(status, key) ? status[key] ?? null : policyStatus[index]);
+    if (policyStatus && nextPolicy.some((value, index) => value !== policyStatus[index])) {
+      signals.clear();
+      invalidate();
+    }
+    policyStatus = nextPolicy;
+    if (snapshot || (Object.hasOwn(status, 'dropped') && status.dropped !== dropped)) {
+      catchCommitUntil = performance.now() + 6500;
+      if (!snapshot) epoch++;
+    }
+    if (snapshot || Object.hasOwn(status, 'dropped')) dropped = status.dropped;
+    if (snapshot || Object.hasOwn(status, 'connected')) mqttConnected = status.connected;
+    setConnection(mqttConnected ? 'Live' : 'MQTT getrennt', mqttConnected === true);
+    let relevant = snapshot;
+    const packets = snapshot ? (frame.groups ?? []).map(group => group.latest) : (frame.receptions ?? []);
+    for (const packet of packets) if (receptionSignal(packet)) relevant = true;
+    const committed = archive && archive.saved !== streamStatus?.saved;
+    if (!snapshot && committed && performance.now() < catchCommitUntil) {
+      catchCommitUntil = 0;
+      epoch++;
+      relevant = true;
+    }
+    if (streamStatus?.error && archive && !archive.error) {
+      epoch++;
+      relevant = true;
+    }
+    if (snapshot || archive) streamStatus = archive;
+    if (relevant) signalVersion++;
+    if (relevant || committed) {
+      wake++;
+      scheduleSync();
+    }
+  }
+
+  function connect() {
+    if (socket || document.hidden || !pageActive || !navigator.onLine) return;
+    clearTimeout(reconnectTimer);
+    setConnection('Verbinden …');
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const stream = socket = new WebSocket(`${protocol}//${location.host}/ws?stream=delta`);
+    handshakeTimer = setTimeout(() => stream.close(), 12000);
+    stream.onmessage = event => { if (socket === stream) receive(event); };
+    stream.onerror = () => stream.close();
+    stream.onclose = () => {
+      if (socket !== stream) return;
+      disconnect('Getrennt');
+      if (!navigator.onLine) return;
+      reconnectTimer = setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+    };
+  }
+
+  function disconnect(label) {
+    clearTimeout(reconnectTimer);
+    clearTimeout(handshakeTimer);
+    const stream = socket;
+    socket = null;
+    sequence = null;
+    stream?.close();
+    cancelSync();
+    setConnection(label);
   }
 
   function applyTheme() {
@@ -431,5 +837,28 @@
     if (current.channel) history.go(current.message ? -2 : -1);
   });
   window.addEventListener('popstate', event => render(event.state?.channel, event.state?.message));
+  screen.addEventListener('scroll', () => { if (!newMessages.hidden && atEnd()) updateNewMessages(); }, { passive: true });
+  newMessages.addEventListener('click', () => {
+    screen.scrollTop = screen.scrollHeight;
+    updateNewMessages();
+    current.timeline?.lastElementChild?.querySelector('button')?.focus({ preventScroll: true });
+  });
+  window.addEventListener('online', connect);
+  window.addEventListener('offline', () => disconnect('Getrennt'));
+  window.addEventListener('pagehide', () => {
+    pageActive = false;
+    disconnect('Pausiert');
+  });
+  window.addEventListener('pageshow', () => {
+    pageActive = true;
+    connect();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) disconnect('Pausiert');
+    else connect();
+  });
   render(history.state?.channel, history.state?.message);
+  if (document.hidden) setConnection('Pausiert');
+  else if (!navigator.onLine) setConnection('Getrennt');
+  else connect();
 })();

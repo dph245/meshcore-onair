@@ -28,7 +28,8 @@ def exercise(browser, worker, width, height, scheme):
     detail_requests = 0
     pending = {}
     page.on('pageerror', lambda error: errors.append(str(error)))
-    page.on('websocket', lambda _: errors.append('unexpected WebSocket'))
+    # Live updates have their own suite. Keep these paging and layout fixtures static.
+    page.route_web_socket('**/ws?stream=delta', lambda _: None)
 
     def respond(route):
         nonlocal detail_requests

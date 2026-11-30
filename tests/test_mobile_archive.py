@@ -72,6 +72,52 @@ class MobileArchiveTests(unittest.TestCase):
     def page(self, cursor=None):
         return self.archive.mobile_messages('Public', cursor)
 
+    def test_live_refreshes_old_anchors_and_keeps_detail_paging_at_its_snapshot(self):
+        ids = put(self.archive, [reception(0, observer='11' * 32), reception(1), reception(2),
+                                 reception(3, 'Andere Nachricht')])
+        initial = self.page()
+        group = next(item for item in initial['items'] if item['id'] == ids[0])
+        cursor = initial['live_cursor']
+        detail = group['detail_cursor']
+        with patch.object(mobile, 'DETAIL_LIMIT', 1):
+            first = self.archive.mobile_receptions('Public', ids[0], detail)
+            self.assertEqual(self.archive.mobile_live_messages('Public', cursor)['items'], [])
+            changes = put(self.archive, [reception(30, tag=None, hops='bc'),
+                                         reception(30.01), reception(31, text='Privat', observer=HIDDEN)])
+            updates = self.archive.mobile_live_messages('Public', cursor)
+            self.assertEqual({row['id']: (row['new'], row['receptions']) for row in updates['items']},
+                             {ids[0]: (False, 4), changes[1]: (True, 1), changes[2]: (True, 1)})
+            self.assertEqual(self.archive.mobile_live_messages('Public', updates['live_cursor'])['items'], [])
+            live = self.archive.mobile_receptions('Public', ids[0], detail, live=True)
+            self.assertEqual([item['id'] for item in live['items']], [changes[0]])
+            self.assertEqual(live['message']['receptions'], 4)
+            second = self.archive.mobile_receptions('Public', ids[0], first['next_cursor'])
+            self.assertEqual(second['items'][0]['id'], ids[1])
+            self.assertEqual(self.archive.mobile_receptions(
+                'Public', ids[0], live['live_cursor'], live=True)['items'], [])
+
+        ignored(self.archive)
+        self.assertEqual(self.archive.mobile_activity(['Public', '#Leer']),
+                         {'Public': BASE + 30.01, '#Leer': None})
+        with self.assertRaises(mobile.StaleMobileCursor):
+            self.archive.mobile_live_messages('Public', updates['live_cursor'])
+        with self.assertRaises(mobile.StaleMobileCursor):
+            self.archive.mobile_receptions('Public', ids[0], live['live_cursor'], live=True)
+        renewed = self.archive.mobile_receptions('Public', ids[0], detail, renew=True)
+        self.assertEqual(renewed['message']['receptions'], 4)
+        hidden_cursor = next(item['detail_cursor'] for item in updates['items'] if item['id'] == changes[2])
+        with self.assertRaises(mobile.StaleMobileCursor):
+            self.archive.mobile_receptions('Public', changes[2], hidden_cursor, renew=True)
+
+    def test_live_falls_back_on_large_gap_or_changed_anchor(self):
+        put(self.archive, [reception(30)])
+        old = self.page()['live_cursor']
+        put(self.archive, [reception(0)])
+        self.assertTrue(self.archive.mobile_live_messages('Public', old)['reset'])
+        old = self.page()['live_cursor']
+        put(self.archive, [reception(31 + i, str(i)) for i in range(mobile.BATCH + 1)])
+        self.assertTrue(self.archive.mobile_live_messages('Public', old)['reset'])
+
     def test_groups_use_inclusive_anchored_windows_and_public_packet_rule(self):
         ignored(self.archive)
         without_path_hex = reception(30, hops='bc', tag='1234')
@@ -161,8 +207,14 @@ class MobileArchiveTests(unittest.TestCase):
         self.assertEqual(get(channel='#Leer', cursor=cursor)[0], 409)
         self.assertEqual(get(channel='Public', cursor='invalid')[0], 409)
         self.assertEqual(get(channel='Unknown')[0], 404)
-        self.assertEqual(json.loads(get(channel='#Leer')[2]),
-                         dict(items=[], next_cursor=None, search_limited=False))
+        empty = json.loads(get(channel='#Leer')[2])
+        empty_cursor = empty.pop('live_cursor')
+        self.assertEqual(empty, dict(items=[], next_cursor=None, search_limited=False, latest=None))
+        status, headers, body = get(channel='#Leer', cursor=empty_cursor, live='true')
+        self.assertEqual((status, headers['cache-control'], json.loads(body)['items']), (200, 'no-store', []))
+        status, headers, body = asyncio.run(request(app, '/api/mobile/activity?channel=Public'))
+        self.assertEqual((status, headers['cache-control'], json.loads(body)),
+                         (200, 'no-store', {'Public': BASE + 45}))
         ignored(self.archive)
         self.assertEqual(get(channel='Public', cursor=cursor)[0], 409)
 

@@ -450,10 +450,15 @@ def search_archive(q: str = Query('', max_length=200), kind: str = '', channel: 
 
 @app.get('/api/archive/messages')
 def search_mobile_messages(channel: str = Query(min_length=1),
-                           cursor: str | None = Query(None, max_length=4096)):
+                           cursor: str | None = Query(None, max_length=4096),
+                           live: bool = False):
     if channel not in onair_channels.CHANNELS:
         raise HTTPException(404, 'Unbekannter Kanal.')
     try:
+        if live:
+            if not cursor:
+                raise StaleMobileCursor
+            return app.state.archive.mobile_live_messages(channel, cursor)
         return app.state.archive.mobile_messages(channel, cursor)
     except StaleMobileCursor as exc:
         raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
@@ -463,13 +468,25 @@ def search_mobile_messages(channel: str = Query(min_length=1),
 
 @app.get('/api/archive/messages/{ident}/receptions')
 def search_mobile_receptions(ident: int = PathParam(ge=1), channel: str = Query(min_length=1),
-                             cursor: str = Query(min_length=1, max_length=4096)):
+                             cursor: str = Query(min_length=1, max_length=4096),
+                             live: bool = False, renew: bool = False):
     if channel not in onair_channels.CHANNELS:
         raise HTTPException(404, 'Unbekannter Kanal.')
     try:
-        return app.state.archive.mobile_receptions(channel, ident, cursor)
+        return app.state.archive.mobile_receptions(channel, ident, cursor, live, renew)
     except StaleMobileCursor as exc:
         raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
+
+
+@app.get('/api/mobile/activity')
+def mobile_channel_activity(channel: list[str] | None = Query(None, max_length=64)):
+    names = tuple(dict.fromkeys(channel)) if channel else tuple(onair_channels.CHANNELS)
+    if any(name not in onair_channels.CHANNELS for name in names):
+        raise HTTPException(404, 'Unbekannter Kanal.')
+    try:
+        return app.state.archive.mobile_activity(names)
     except sqlite3.OperationalError as exc:
         raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
 

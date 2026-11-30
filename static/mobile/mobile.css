@@ -54,6 +54,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .app {
+  position: relative;
   height: 100vh;
   height: 100dvh;
   max-width: 38rem;
@@ -105,6 +106,22 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
   white-space: nowrap;
 }
 .archive-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.archive-label:not([data-live])::before { background: var(--muted); }
+.new-messages {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 680;
+}
+.channel-activity { font-size: 12px; white-space: nowrap; }
 .back {
   display: grid;
   place-items: center;
@@ -177,7 +194,7 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sand { --tone: var(--sand); --tone-ink: var(--sand-ink); }
 .channel-icon, .avatar { background: var(--tone); color: var(--tone-ink); }
 .channel-name { font-size: 15px; font-weight: 690; line-height: 1.2; overflow-wrap: anywhere; }
-.channel-end { display: grid; justify-items: end; color: var(--muted); }
+.channel-end { display: flex; gap: 10px; align-items: center; color: var(--muted); }
 .chevron {
   display: inline-block;
   width: 6px;
