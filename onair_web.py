@@ -15,7 +15,7 @@ import time
 
 from typing import Literal
 
-from fastapi import Request, FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException
+from fastapi import Request, FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException, Path as PathParam
 import onair_mqtt
 import onair_channels
 from onair_admin import router as admin_router
@@ -455,6 +455,19 @@ def search_mobile_messages(channel: str = Query(min_length=1),
         raise HTTPException(404, 'Unbekannter Kanal.')
     try:
         return app.state.archive.mobile_messages(channel, cursor)
+    except StaleMobileCursor as exc:
+        raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
+
+
+@app.get('/api/archive/messages/{ident}/receptions')
+def search_mobile_receptions(ident: int = PathParam(ge=1), channel: str = Query(min_length=1),
+                             cursor: str = Query(min_length=1, max_length=4096)):
+    if channel not in onair_channels.CHANNELS:
+        raise HTTPException(404, 'Unbekannter Kanal.')
+    try:
+        return app.state.archive.mobile_receptions(channel, ident, cursor)
     except StaleMobileCursor as exc:
         raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
     except sqlite3.OperationalError as exc:

@@ -140,8 +140,8 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | --- | --- |
 | 1 · Korrelation | Abgeschlossen. Archivstichproben und synthetische Fälle ausgewertet, Fenster empfohlen und Kandidatenabfragen gemessen. Kontrollierte Funkreferenz ausstehend. |
 | 2a · Visueller Mobile-first-Prototyp | Historischer Stand der Designabnahme mit lokalen Testdaten. Die Gestaltung ist die Grundlage für Sprint 2b. |
-| 2b · Mobiles Archiv | Abgeschlossen. `/mobile` liest echte Archivnachrichten mit gruppenstabilem Paging. Empfangsdetails folgen in Sprint 3. |
-| 3 · Empfangsdetails | Alle auffindbaren öffentlichen Belege einer Gruppe paginiert öffnen. Tests für Hash-Kollisionen, Seitenübergänge, Ignore, fehlende Messwerte und mehrdeutige Pfade. Erst danach Bedarf für eine Projektion entscheiden. |
+| 2b · Mobiles Archiv | Abgeschlossen. `/mobile` liest echte Archivnachrichten mit gruppenstabilem Paging. |
+| 3 · Empfangsdetails | Abgeschlossen. Antippbare Nachrichten öffnen die paginierten öffentlichen Empfangsbelege. |
 | 4 · Live | Reconnect, verspätete Archiv-Commits, Policy-Wechsel und doppelte Ereignisse testen. Datenvolumen und Desktop-Verhalten vergleichen. |
 | 5 · Karte und Topologie | Beobachtete Pfade mit zeitbezogenen, freigegebenen Positionen darstellen. Mehrdeutige Hops, datierte Overrides und fehlende Abschnitte im Browser prüfen. |
 
@@ -241,6 +241,82 @@ der betroffenen Archiv-HTTP- und WebSocket-Policy-Bestandstests. Der
 Gesamtlauf meldete `ResourceWarning` zu nicht geschlossenen
 SQLite-Verbindungen. Die kontrollierte Funkreferenz und die manuelle
 Abnahme auf einem physischen Mobilgerät stehen aus.
+
+## Sprint 3 · Empfangsdetails
+
+Ein Tipp auf die Nachricht öffnet ihren Text, Kanal, Absender und die
+Zähler für Empfänge, unterschiedliche Observer und geordnete Pfadfolgen.
+Die Darstellung übernimmt den Absender aus dem vorhandenen
+MeshCore-Textpräfix. Ohne Präfix erscheint „Absender unbekannt“.
+Die mobile Zurück-Navigation erhält den Nachrichtenausschnitt. Vorwärts
+stellt bereits nachgeladene Empfangsseiten nach erneuter Policy-Prüfung
+wieder her.
+
+`GET /api/archive/messages/{id}/receptions?channel=…&cursor=…` nutzt beim
+ersten Abruf den `detail_cursor` der Nachrichtenliste und danach
+`next_cursor`. Der verschlüsselte Cursor bindet den Kanal, den bereits
+geprüften Gruppenanker, die Archiv-Obergrenze und die öffentliche
+Policy-Revision. Bei ungültigem Cursor meldet die API HTTP 409. Die
+Antwort verwendet `Cache-Control: no-store`.
+
+Die erste Seite enthält die Zusammenfassung. Jede Seite enthält bis zu
+30 sichtbare Archiv-RX in der Reihenfolge aus OnAir-Empfangszeit und
+Archiv-ID. Das inklusive 30-Sekunden-Fenster und der Vergleich der
+vollständigen Payload samt Version stammen aus der Nachrichtenliste.
+Der Zeitindex findet auch Empfänge mit fehlendem oder abweichendem
+Observer-Hash. Dieselbe Observer-ID kann mehrere eigene Empfangsbelege
+haben. Für die Zählung unterschiedlicher Observer gilt die volle,
+normalisierte ID. Fehlende IDs und unvollständige Pfade lassen die
+betroffenen Zähler als Untergrenzen erscheinen. Nach der letzten Seite
+berechnet die Oberfläche die Zähler aus sämtlichen geladenen Belegen.
+Die Suche kann nach 2.000 Kandidaten mit `search_limited` und Cursor
+weitergehen, auch wenn eine Seite noch keinen weiteren Empfang enthält.
+Die erste Zusammenfassung zählt wie die Liste bis zu 512 zusätzliche
+Kandidaten. Auch das SQLite-Zeitbudget entspricht der Liste.
+
+Je Empfang erscheinen Observer, OnAir-Zeit in lokaler Anzeige, Abstand
+zum Gruppenanker, RSSI in dBm, SNR in dB und die vollständige geordnete
+Hop-Folge. RSSI und SNR beschreiben ausschließlich die letzte empfangene
+Funkstrecke. Fehlende Messwerte sind als „fehlt“ markiert. Ein leerer
+Flood-Pfad steht für Direktempfang, ein Flood-Pfad mit Hops für
+Weiterleitung. Die API liefert die Auflösung pro Hop-Präfix einmal je
+Seite. Die zentrale Präfixsuche arbeitet mit der übertragenen Breite und
+allen bekannten Repeater-Identitäten in der Lesetransaktion. Unbekannte
+und mehrdeutige Präfixe bleiben sichtbar gekennzeichnet.
+
+### Messung und Abnahme
+
+Schema 19 im Lesemodus bei Archiv-ID 2.768.059. Aus je höchstens drei
+Listenseiten der 25 konfigurierten Kanäle wurden 60 Gruppen gewählt,
+verteilt nach Empfangszahl und mit zusätzlicher Gewichtung der größten
+Gruppen. Die Detailstichprobe umfasste drei Durchläufe mit je höchstens
+drei Seiten pro Gruppe. Laufzeiten enthalten Archivabfrage, Policy,
+Korrelation, Hop-Auflösung und UTF-8-JSON-Serialisierung. Größen gelten
+ohne HTTP-Header und Kompression.
+
+| Abruf | Seiten | Zeit Median / p95 / Maximum | JSON Median / p95 / Maximum |
+| --- | ---: | ---: | ---: |
+| Erste Detailseite | 180 | 3,14 / 4,08 / 5,10 ms | 6.073 / 10.089 / 10.389 B |
+| Weitere Detailseiten | 36 | 2,45 / 3,16 / 3,22 ms | 1.650 / 2.683 / 2.683 B |
+| Nachrichtenliste mit Detail-Cursorn | 64 | 21,93 / 48,93 / 100,19 ms | 11.305 / 14.922 / 15.735 B |
+
+Die 216 Detailseiten lieferten 3.381 Empfangsbelege über alle
+Durchläufe. Jede Gruppe war innerhalb der Stichprobengrenze vollständig
+abrufbar, und das Suchbudget griff bei den Detailseiten nicht.
+`EXPLAIN QUERY PLAN` bestätigte den Seek über `packets_received`.
+Für den vermessenen Abruf ist keine eigene Nachrichtenprojektion
+erforderlich.
+
+Alle 305 Python-Tests bestanden. Die gezielten Tests decken Hash-Kollisionen,
+abweichende und fehlende Hashes, gleiche Zeitstempel über Seitengrenzen,
+Ignore für Observer und Hops, mehrdeutige Präfixe, mehrere Belege
+desselben Observers, unveränderte Archivgrenzen und Cursor-Invalidierung ab.
+Ein künstlich verkleinertes Suchbudget prüft auch leere Zwischenseiten.
+Chromium mit Touch-Emulation prüfte 360 × 780, 393 × 852 und 430 × 932
+CSS-Pixel in beiden Farbschemata einschließlich Nachladen, Wiederholen
+nach Fehlern, Fokus und Scrollposition bei Zurück und Vorwärts. Die
+gerenderten Detailansichten wurden visuell geprüft. Der Python-Gesamtlauf
+meldete die bereits dokumentierten SQLite-`ResourceWarning`-Meldungen.
 
 ## Prüfung in Sprint 0
 

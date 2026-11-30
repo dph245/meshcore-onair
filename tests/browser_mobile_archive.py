@@ -9,11 +9,12 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from onair_channels import PUBLIC_KEY
+import onair_mobile_archive as mobile
 from onair_web import app
 from test_assets import request
 from test_mobile_archive import make_archive, put, reception
 
-OUTPUT = Path('/tmp/onair-mobile-2b')
+OUTPUT = Path('/tmp/onair-mobile-3')
 URL = 'https://onair.test'
 SIZES = [(360, 780), (393, 852), (430, 932)]
 
@@ -23,12 +24,14 @@ def exercise(browser, worker, width, height, scheme):
                             color_scheme=scheme, timezone_id='Europe/Berlin')
     errors = []
     seen = set()
-    failures = {'channels', 'initial', 'older'}
+    failures = {'channels', 'initial', 'older', 'detail', 'more'}
+    detail_requests = 0
     pending = {}
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('websocket', lambda _: errors.append('unexpected WebSocket'))
 
     def respond(route):
+        nonlocal detail_requests
         parts = urlsplit(route.request.url)
         seen.add(parts.path)
         kind = None
@@ -36,6 +39,9 @@ def exercise(browser, worker, width, height, scheme):
             kind = 'channels'
         if parts.path == '/api/archive/messages' and parse_qs(parts.query).get('channel') == ['Public']:
             kind = 'older' if 'cursor' in parse_qs(parts.query) else 'initial'
+        if parts.path.endswith('/receptions'):
+            kind = 'detail' if detail_requests < 2 else 'more'
+            detail_requests += 1
         if kind in failures:
             failures.remove(kind)
             pending[kind] = route
@@ -67,10 +73,9 @@ def exercise(browser, worker, width, height, scheme):
     rows = page.locator('.message-row')
     screen = page.locator('#screen')
     expect(rows).to_have_count(30)
-    expect(page.get_by_text('Empfangsdetails sind noch nicht verfügbar.')).to_be_visible()
     expect(page.get_by_text('<b>Unveränderter Text</b>')).to_be_visible()
-    expect(page.get_by_text('Mind. 1 Pfadfolge').last).to_be_visible()
-    assert not screen.locator('b, .message button').count()
+    expect(page.get_by_text('Mind. 3 Pfadfolgen').last).to_be_visible()
+    assert not screen.locator('b').count()
     assert screen.evaluate('s => Math.abs(s.scrollHeight - s.clientHeight - s.scrollTop) <= 1')
     page.screenshot(path=OUTPUT / f'archive-{width}-{scheme}.png')
 
@@ -97,6 +102,54 @@ def exercise(browser, worker, width, height, scheme):
     expect(rows).to_have_count(55)
     assert abs(screen.evaluate('s => s.scrollTop') - scroll) <= 1
 
+    message = page.get_by_role('button', name='Mira', exact=False)
+    message.scroll_into_view_if_needed()
+    scroll = screen.evaluate('s => s.scrollTop')
+    assert message.bounding_box()['height'] >= 44
+    with page.expect_request('**/receptions?*'):
+        message.tap()
+    expect(page.get_by_text('Empfangsdetails werden geladen …')).to_be_visible()
+    pending.pop('detail').fulfill(status=503)
+    expect(page.get_by_text('Empfangsdetails konnten nicht geladen werden.')).to_be_visible()
+    page.get_by_role('button', name='Erneut versuchen').tap()
+    receipts = page.locator('.reception')
+    expect(receipts).to_have_count(4)
+    expect(page.get_by_role('heading', name='Empfangsdetails')).to_be_visible()
+    expect(page.get_by_text('<b>Unveränderter Text</b>')).to_be_visible()
+    expect(page.get_by_text('Direktempfang', exact=True)).to_be_visible()
+    expect(page.get_by_text('Weitergeleitet', exact=True)).to_have_count(2)
+    expect(page.locator('.reception-heading strong')).to_have_text(['Nord', 'Nord', 'Süd', 'Observer unbekannt'])
+    expect(receipts.nth(1).locator('.hop-list li')).to_have_text(['BC mehrdeutig', 'FF unbekannt', 'BC mehrdeutig'])
+    expect(receipts.nth(1).locator('.reception-offset')).to_have_text('+1,125 s')
+    expect(receipts.first.get_by_text('RSSI fehlt', exact=True)).to_be_visible()
+    expect(page.get_by_text('RSSI -96 dBm', exact=True)).to_be_visible()
+    expect(page.get_by_text('SNR 0 dB', exact=True)).to_be_visible()
+    assert receipts.nth(1).locator('time').get_attribute('datetime').endswith('00:54:25.125Z')
+    assert not screen.locator('b').count()
+    page.screenshot(path=OUTPUT / f'detail-{width}-{scheme}.png')
+    more = page.get_by_role('button', name='Weitere Empfänge laden')
+    assert more.bounding_box()['height'] >= 44
+    with page.expect_request('**/receptions?*'):
+        more.tap()
+    pending.pop('more').fulfill(status=503)
+    expect(page.get_by_text('Weitere Empfänge konnten nicht geladen werden.')).to_be_visible()
+    page.get_by_role('button', name='Erneut versuchen').tap()
+    expect(receipts).to_have_count(8)
+    expect(more).to_have_count(0)
+    expect(page.get_by_text('Pfad unbekannt', exact=True)).to_have_count(5)
+    expect(page.get_by_text('BC12 Nord-Repeater', exact=True)).to_be_visible()
+    expect(page.locator('.summary li')).to_have_text(['8Empfänge', '≥ 2Observer', '≥ 3Pfadfolgen'])
+    screen.evaluate('s => s.scrollTop = s.scrollHeight')
+    detail_scroll = screen.evaluate('s => s.scrollTop')
+    assert detail_scroll > 0
+    page.get_by_role('button', name='Zurück').tap()
+    expect(rows).to_have_count(55)
+    expect(message).to_be_focused()
+    assert abs(screen.evaluate('s => s.scrollTop') - scroll) <= 1
+    page.go_forward()
+    expect(receipts).to_have_count(8)
+    assert abs(screen.evaluate('s => s.scrollTop') - detail_scroll) <= 1
+
     page.set_viewport_size(dict(width=width, height=500))
     page.get_by_role('button', name='Helle Ansicht aktivieren' if scheme == 'dark'
                      else 'Dunkle Ansicht aktivieren').tap()
@@ -104,8 +157,10 @@ def exercise(browser, worker, width, height, scheme):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert screen.evaluate('s => s.scrollWidth <= s.clientWidth')
     assert page.locator('.bottom-bar').bounding_box()['y'] < 500
+    page.get_by_role('button', name='Kanäle').tap()
+    expect(page.locator('.channel-row')).to_have_count(2)
     assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/mobile.css',
-                    '/api/channels', '/api/archive/messages'}
+                    '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions'}
     assert not errors, errors
     page.close()
 
@@ -114,10 +169,21 @@ if __name__ == '__main__':
     with (tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright,
           ThreadPoolExecutor(max_workers=1) as worker):
         archive = make_archive(folder)
+        with archive.connect() as db, db:
+            db.executemany('''INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type)
+                VALUES(?,?,0,0,0,2)''', [
+                ('bc12' + '00' * 30, 'Nord-Repeater'), ('bc34' + '00' * 30, 'Süd-Repeater'),
+            ])
+        text = 'Mira: <b>Unveränderter Text</b>'
+        observer = '1a' * 32
+        direct = dict(reception(64, text, observer=observer), origin='Nord')
+        forwarded = dict(reception(65.125, text, hops='bcffbc', observer=observer),
+                         origin='Nord', rssi=-96, snr=0)
+        resolved = dict(reception(66, text, hops='bc12', size=2, observer='2b' * 32), origin='Süd')
         put(archive, [reception(i, f'Kanalstation: Testnachricht {i}') for i in range(54)]
-            + [reception(64, 'Mira: <b>Unveränderter Text</b>'),
-               reception(65, 'Mira: <b>Unveränderter Text</b>', missing_path=True)])
+            + [direct, forwarded, resolved] + [reception(i, text, missing_path=True) for i in range(67, 72)])
         with (patch.object(app.state, 'archive', archive, create=True),
+              patch.object(mobile, 'DETAIL_LIMIT', 4),
               patch('onair_channels.CHANNELS', {'Public': PUBLIC_KEY, '#Leer': PUBLIC_KEY})):
             browser = playwright.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                                   args=['--no-sandbox', '--disable-dev-shm-usage'])

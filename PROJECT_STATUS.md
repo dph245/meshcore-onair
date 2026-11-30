@@ -1,5 +1,14 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 3
+
+Stand 30.11.2026. Nachrichten öffnen eine mobile Detailansicht mit
+paginierten öffentlichen Empfangsbelegen, Observer- und Pfadzählern,
+Empfangszeiten sowie RSSI und SNR der letzten Funkstrecke. Cursor
+übernehmen den Gruppenanker, die Archiv-Obergrenze und die Policy-Revision
+der Liste. Unvollständige Ergebnisse, mehrdeutige Hop-Präfixe und
+fehlende Werte sind gekennzeichnet. [Schnittstelle und Abnahme](docs/onair-mobile.md#sprint-3--empfangsdetails).
+
 ## OnAir Mobile, Sprint 2b
 
 Stand 30.11.2026. `/mobile` lädt konfigurierte Kanäle und echte

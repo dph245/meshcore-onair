@@ -1,14 +1,18 @@
 """Bounded public group-text projection over the existing reception archive."""
 from hashlib import sha256
 import json
+from math import isfinite
 import time
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from onair_observer_radio import observer_identity
+from onair_prefixes import classify_prefix
 from onair_repeater_policy import RepeaterPolicy
 
 WINDOW_SECONDS = 30
 PAGE_LIMIT = 30
+DETAIL_LIMIT = 30
 SCAN_BUDGET = 2000
 COUNT_BUDGET = 512
 BATCH = 64
@@ -26,6 +30,7 @@ OLDER_SQL = TIME_SQL.format(op='<', order='DESC')
 NEWER_SQL = TIME_SQL.format(op='>', order='ASC')
 
 _cursors = Fernet(Fernet.generate_key())
+_detail_cursors = Fernet(Fernet.generate_key())
 
 
 class StaleMobileCursor(ValueError):
@@ -34,6 +39,26 @@ class StaleMobileCursor(ValueError):
 
 def _read(db, sql, args):
     return db.execute(sql, args).fetchall()
+
+
+def _snapshot_policy(db):
+    db.execute('BEGIN')
+    deadline = time.monotonic() + 2
+    db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
+    policy = RepeaterPolicy(db)
+    # Bind cursors to the public policy without serializing its keys.
+    return policy, sha256(repr(policy.historical_key).encode()).hexdigest()
+
+
+def _encode(cipher, data):
+    return cipher.encrypt(json.dumps(data, separators=(',', ':')).encode()).decode()
+
+
+def _decode(cipher, cursor):
+    try:
+        return json.loads(cipher.decrypt(cursor.encode()))
+    except (InvalidToken, ValueError) as exc:
+        raise StaleMobileCursor from exc
 
 
 def _identity(decoded):
@@ -73,8 +98,12 @@ class _Page:
         if packet.get('direction') == 'rx' and self.policy.packet_visible(packet):
             decoded = packet['decoded']
             if decoded.get('payload_type') == 5:
-                return decoded
+                return packet
         return None
+
+    def match(self, raw, identity):
+        packet = self.packet(raw)
+        return packet if packet and _identity(packet['decoded']) == identity else None
 
     def window(self, sql, low, high, position, limit):
         rows = _read(self.db, sql, (low, high, *position, self.snapshot, self.channel, limit))
@@ -90,8 +119,7 @@ class _Page:
             rows = self.window(OLDER_SQL, low, position[0], position, BATCH)
             for ident, received, raw in rows:
                 position = (received, ident)
-                decoded = self.packet(raw)
-                if decoded and _identity(decoded) == identity:
+                if self.match(raw, identity):
                     edge = position
             if len(rows) < BATCH:
                 if edge[0] - WINDOW_SECONDS >= low:
@@ -109,8 +137,7 @@ class _Page:
                     if seed[0] > edge[0] + WINDOW_SECONDS:
                         edge = seed
                     break
-                decoded = self.packet(raw)
-                if decoded and _identity(decoded) == identity:
+                if self.match(raw, identity):
                     if received > edge[0] + WINDOW_SECONDS:
                         edge = position
                     else:
@@ -123,46 +150,52 @@ class _Page:
             return edge == seed, None
         return None, (phase, position, edge)
 
-    def summary(self, seed, identity, decoded):
+    def summary(self, seed, identity, packet, *, detail=False):
         paths = set()
+        observers = set()
         missing_path = False
+        missing_observer = False
         count = 0
         last = seed[0]
 
-        def add(received, decoded):
-            nonlocal count, last, missing_path
+        def add(received, candidate):
+            nonlocal count, last, missing_path, missing_observer
             count += 1
             last = received
-            path = _path(decoded)
+            if detail:
+                observer = observer_identity(candidate.get('origin_id'))
+                if observer is None:
+                    missing_observer = True
+                else:
+                    observers.add(observer)
+            path = _path(candidate['decoded'])
             if path is None:
                 missing_path = True
             else:
                 paths.add(path)
 
-        add(seed[0], decoded)
+        add(seed[0], packet)
         rows = self.window(NEWER_SQL, seed[0], seed[0] + WINDOW_SECONDS, seed, COUNT_BUDGET + 1)
         for ident, received, raw in rows[:COUNT_BUDGET]:
-            candidate = self.packet(raw)
-            if candidate and _identity(candidate) == identity:
+            candidate = self.match(raw, identity)
+            if candidate:
                 add(received, candidate)
-                self.non_anchors.add(ident)
+                if not detail:
+                    self.non_anchors.add(ident)
         complete = len(rows) <= COUNT_BUDGET
-        return dict(id=seed[1], first_received=seed[0], last_received=last,
-                    text=decoded['group_text'], receptions=count, receptions_complete=complete,
-                    paths=len(paths), paths_complete=complete and not missing_path)
+        result = dict(id=seed[1], first_received=seed[0], last_received=last,
+                      text=packet['decoded']['group_text'], receptions=count, receptions_complete=complete,
+                      paths=len(paths), paths_complete=complete and not missing_path)
+        if detail:
+            result.update(observers=len(observers), observers_complete=complete and not missing_observer)
+        return result
 
 
 def messages(db, channel, cursor=None):
     """Return newest groups first, with a continuation at a fixed archive watermark."""
-    db.execute('BEGIN')
-    policy = RepeaterPolicy(db)
-    # Bind the cursor to this exact public policy, without serializing its keys.
-    revision = sha256(repr(policy.historical_key).encode()).hexdigest()
+    policy, revision = _snapshot_policy(db)
     if cursor:
-        try:
-            name, old_revision, snapshot, upper, progress = json.loads(_cursors.decrypt(cursor.encode()))
-        except (InvalidToken, ValueError) as exc:
-            raise StaleMobileCursor from exc
+        name, old_revision, snapshot, upper, progress = _decode(_cursors, cursor)
         if channel != name or old_revision != revision:
             raise StaleMobileCursor
         if progress:
@@ -173,8 +206,6 @@ def messages(db, channel, cursor=None):
         upper, progress = snapshot, None
 
     state = _Page(db, channel, snapshot, policy)
-    deadline = time.monotonic() + 2
-    db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
     items = []
     exhausted = next_group = False
     while not exhausted and not next_group and state.work < SCAN_BUDGET:
@@ -183,7 +214,8 @@ def messages(db, channel, cursor=None):
         for ident, received, raw in rows:
             upper = ident
             if ident not in state.non_anchors:
-                decoded = state.packet(raw)
+                packet = state.packet(raw)
+                decoded = packet['decoded'] if packet else None
                 identity = _identity(decoded) if decoded and isinstance(decoded.get('group_text'), str) else None
                 if identity is not None:
                     seed = (received, ident)
@@ -195,7 +227,10 @@ def messages(db, channel, cursor=None):
                             progress = ('newer', seed, seed)
                             next_group = True
                             break
-                        items.append(state.summary(seed, identity, decoded))
+                        message = state.summary(seed, identity, packet)
+                        message['detail_cursor'] = _encode(
+                            _detail_cursors, (channel, revision, snapshot, ident, None))
+                        items.append(message)
             upper = ident - 1
             if state.work >= SCAN_BUDGET:
                 break
@@ -205,7 +240,96 @@ def messages(db, channel, cursor=None):
     has_more = next_group or (not exhausted and _read(db, CHANNEL_SQL, (channel, upper, 1)))
     next_cursor = None
     if has_more:
-        data = json.dumps((channel, revision, snapshot, upper, progress), separators=(',', ':'))
-        next_cursor = _cursors.encrypt(data.encode()).decode()
+        next_cursor = _encode(_cursors, (channel, revision, snapshot, upper, progress))
     return dict(items=items, next_cursor=next_cursor,
                 search_limited=bool(has_more and not next_group))
+
+
+def _signal(value):
+    return value if type(value) in (int, float) and isfinite(value) else None
+
+
+def _receptions(db, rows):
+    paths = [_path(packet['decoded']) for _, _, packet in rows]
+    names = {}
+    keys = []
+    if any(paths):
+        # Typed ADVERT identities take precedence over entries in manual_nodes.
+        names = dict(db.execute('''SELECT lower(public_key),name FROM manual_nodes
+            WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE public_key=manual_nodes.public_key)
+            UNION ALL SELECT lower(public_key),name FROM nodes WHERE node_type=2'''))
+        keys = sorted(names)
+    hops = {}
+    items = []
+    for (ident, received, packet), path in zip(rows, paths):
+        if path is not None:
+            for token in path:
+                prefix = token.hex()
+                if prefix not in hops:
+                    key, ambiguous = classify_prefix(keys, prefix)
+                    state = 'ambiguous' if ambiguous else 'unknown' if key is None else 'resolved'
+                    hops[prefix] = dict(state=state, name=names.get(key))
+        route = 'unknown'
+        if path is not None:
+            if packet['decoded'].get('route_type') in (0, 1):
+                route = 'forwarded' if path else 'direct'
+            elif packet['decoded'].get('route_type') in (2, 3):
+                route = 'destination'
+        items.append(dict(id=ident, received_at=received, origin=packet.get('origin'),
+                          origin_id=observer_identity(packet.get('origin_id')),
+                          rssi_dbm=_signal(packet.get('rssi')), snr_db=_signal(packet.get('snr')),
+                          route=route, hops=None if path is None else [token.hex() for token in path]))
+    return items, hops
+
+
+def receptions(db, channel, ident, cursor):
+    """Read chronological receptions for an anchor issued by messages()."""
+    policy, revision = _snapshot_policy(db)
+    name, old_revision, snapshot, anchor_id, after = _decode(_detail_cursors, cursor)
+    if (channel, revision, ident) != (name, old_revision, anchor_id):
+        raise StaleMobileCursor
+    row = db.execute("""SELECT received,packet_json FROM packets
+        WHERE id=? AND id<=? AND channel=? AND kind='GRP_TXT'""", (ident, snapshot, channel)).fetchone()
+    state = _Page(db, channel, snapshot, policy)
+    packet = state.packet(row[1]) if row else None
+    identity = _identity(packet['decoded']) if packet else None
+    if identity is None:
+        raise StaleMobileCursor
+
+    seed = (row[0], ident)
+    high = seed[0] + WINDOW_SECONDS
+    rows = []
+    message = None
+    if after is None:
+        message = state.summary(seed, identity, packet, detail=True)
+        message['channel'] = channel
+        rows.append((ident, seed[0], packet))
+    position = tuple(after) if after is not None else seed
+    next_cursor = None
+    search_limited = True
+    exhausted = False
+    while state.work < SCAN_BUDGET:
+        limit = min(BATCH, SCAN_BUDGET - state.work)
+        batch = state.window(NEWER_SQL, seed[0], high, position, limit)
+        for row_id, received, raw in batch:
+            candidate = state.match(raw, identity)
+            if candidate:
+                if len(rows) == DETAIL_LIMIT:
+                    search_limited = False
+                    break
+                rows.append((row_id, received, candidate))
+            position = (received, row_id)
+        else:
+            if len(batch) < limit:
+                exhausted = True
+                search_limited = False
+                break
+            continue
+        break
+    if not exhausted:
+        next_cursor = _encode(_detail_cursors, (channel, revision, snapshot, ident, position))
+    items, hops = _receptions(db, rows)
+    result = dict(items=items, hops=hops, next_cursor=next_cursor, search_limited=search_limited)
+    if message is not None:
+        result['message'] = message
+    return result

@@ -156,7 +156,7 @@ class MobileArchiveTests(unittest.TestCase):
         result = json.loads(body)
         self.assertEqual(set(result['items'][0]),
                          {'id', 'first_received', 'last_received', 'text', 'receptions',
-                          'receptions_complete', 'paths', 'paths_complete'})
+                          'receptions_complete', 'paths', 'paths_complete', 'detail_cursor'})
         cursor = result['next_cursor']
         self.assertEqual(get(channel='#Leer', cursor=cursor)[0], 409)
         self.assertEqual(get(channel='Public', cursor='invalid')[0], 409)
@@ -165,3 +165,108 @@ class MobileArchiveTests(unittest.TestCase):
                          dict(items=[], next_cursor=None, search_limited=False))
         ignored(self.archive)
         self.assertEqual(get(channel='Public', cursor=cursor)[0], 409)
+
+    def test_receptions_preserve_anchor_and_chronological_pages(self):
+        ignored(self.archive)
+        observer = '1a' * 32
+        with self.archive.connect() as db, db:
+            db.executemany('''INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type)
+                VALUES(?,?,0,0,0,?)''', [
+                ('bc12' + '00' * 30, 'Nord', 2), ('bc34' + '00' * 30, 'Süd', 2),
+                ('bd' + '00' * 31, 'Companion', 1), ('bc12' + '11' * 30, 'Companion', 1),
+            ])
+        forwarded = reception(30, hops='bc12bc34abcd', size=2, tag=None, observer=observer)
+        forwarded.update(origin='Empfang Nord', rssi=-96, snr=0.0)
+        ids = put(self.archive, [
+            forwarded, reception(-10, observer=HIDDEN), reception(0, observer=observer),
+            reception(12, hops='bcbdbc', observer=observer.upper(), tag='F00D'), reception(12, hops='bc'),
+            reception(13, hops='aa'), reception(14, observer=HIDDEN), reception(15, direction='tx'),
+            reception(16, 'Andere Payload'), reception(17, version=1), reception(30.01),
+            reception(29.5, missing_path=True),
+        ])
+        groups = {group['id']: group for group in self.page()['items']}
+        group = groups[ids[2]]
+        put(self.archive, [reception(-1), reception(1)])
+        with patch.object(mobile, 'DETAIL_LIMIT', 2):
+            cursor = group['detail_cursor']
+            pages = []
+            while cursor:
+                page = self.archive.mobile_receptions('Public', group['id'], cursor)
+                pages.append(page)
+                cursor = page['next_cursor']
+                self.assertLessEqual(len(pages), 3)
+        first, second, third = pages
+        self.assertEqual([len(page['items']) for page in pages], [2, 2, 1])
+        self.assertTrue(all(not page['search_limited'] for page in pages))
+        self.assertNotIn('message', second)
+        summary = first['message']
+        self.assertEqual((summary['id'], summary['channel'], summary['text']), (ids[2], 'Public', 'Mira: Hallo'))
+        self.assertEqual((summary['receptions'], summary['observers'], summary['paths']), (5, 1, 4))
+        self.assertTrue(summary['receptions_complete'])
+        self.assertFalse(summary['observers_complete'] or summary['paths_complete'])
+        direct, ambiguous, _, missing, last = [row for page in pages for row in page['items']]
+        self.assertEqual([row['id'] for row in (direct, ambiguous, second['items'][0], missing, last)],
+                         [ids[index] for index in (2, 3, 4, 11, 0)])
+        self.assertEqual([direct['origin_id'], ambiguous['origin_id'], last['origin_id']], [observer] * 3)
+        self.assertEqual((direct['route'], direct['hops'], direct['rssi_dbm'], direct['snr_db']), ('direct', [], None, None))
+        self.assertEqual((missing['route'], missing['hops']), ('unknown', None))
+        self.assertEqual(ambiguous['hops'], ['bc', 'bd', 'bc'])
+        self.assertEqual([first['hops'][prefix]['state'] for prefix in ambiguous['hops']],
+                         ['ambiguous', 'unknown', 'ambiguous'])
+        self.assertEqual((last['route'], last['received_at'], last['rssi_dbm'], last['snr_db']),
+                         ('forwarded', BASE + 30, -96, 0))
+        self.assertEqual(last['hops'], ['bc12', 'bc34', 'abcd'])
+        self.assertEqual(list(third['hops'].values()),
+                         [dict(state='resolved', name='Nord'), dict(state='resolved', name='Süd'),
+                          dict(state='unknown', name=None)])
+        self.assertNotIn('raw_hex', json.dumps(pages))
+        self.assertNotIn('payload_hex', json.dumps(pages))
+        self.assertNotIn(HIDDEN, json.dumps(pages))
+
+    def test_reception_search_resumes_through_empty_pages(self):
+        ids = put(self.archive, [reception(0)] + [reception(i, f'Andere Payload {i}') for i in range(1, 20)]
+                  + [reception(20)])
+        group = next(group for group in self.page()['items'] if group['id'] == ids[0])
+        rows, empty = [], False
+        cursor = group['detail_cursor']
+        with (patch.object(mobile, 'COUNT_BUDGET', 2), patch.object(mobile, 'SCAN_BUDGET', 5),
+              patch.object(mobile, 'DETAIL_LIMIT', 1)):
+            for _ in range(10):
+                page = self.archive.mobile_receptions('Public', group['id'], cursor)
+                if 'message' in page:
+                    self.assertEqual(page['message']['receptions'], 1)
+                    self.assertFalse(page['message']['receptions_complete'])
+                rows.extend(row['id'] for row in page['items'])
+                cursor = page['next_cursor']
+                if not cursor:
+                    self.assertFalse(page['search_limited'])
+                    break
+                if not page['items']:
+                    self.assertTrue(page['search_limited'])
+                    empty = True
+        self.assertIsNone(cursor)
+        self.assertTrue(empty)
+        self.assertEqual(rows, [ids[0], ids[-1]])
+
+    def test_reception_http_cursors_are_bound_to_group_and_policy(self):
+        ids = put(self.archive, [reception(0), reception(1), reception(60)])
+        group = next(group for group in self.page()['items'] if group['id'] == ids[0])
+        self.enterContext(patch.object(app.state, 'archive', self.archive, create=True))
+        self.enterContext(patch('onair_channels.CHANNELS', {'Public': PUBLIC_KEY, '#Leer': PUBLIC_KEY}))
+        token = group['detail_cursor']
+
+        def get(ident=ids[0], channel='Public', cursor=token):
+            path = f'/api/archive/messages/{ident}/receptions?'
+            return asyncio.run(request(app, path + urlencode(dict(channel=channel, cursor=cursor))))
+
+        with patch.object(mobile, 'DETAIL_LIMIT', 1):
+            status, headers, body = get()
+        next_cursor = json.loads(body)['next_cursor']
+        self.assertEqual((status, headers['cache-control']), (200, 'no-store'))
+        self.assertEqual(get(ident=ids[1])[0], 409)
+        self.assertEqual(get(channel='#Leer')[0], 409)
+        self.assertEqual(get(cursor='invalid')[0], 409)
+        self.assertEqual(get(cursor=next_cursor)[0], 200)
+        ignored(self.archive)
+        self.assertEqual(get()[0], 409)
+        self.assertEqual(get(cursor=next_cursor)[0], 409)
