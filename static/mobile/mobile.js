@@ -523,8 +523,8 @@
 
   const batchDelay = 1250;
   const signalLifetime = 35000;
-  let socket, sequence, streamStatus, policyStatus, mqttConnected;
-  let dropped, catchCommitUntil = 0;
+  let socket, sequence, archiveError, policyStatus, mqttConnected;
+  let catchCommitUntil = 0;
   let reconnectTimer, handshakeTimer, reconnectDelay = 1000;
   let syncTimer, syncDue, syncController, nextSync = 0;
   let wake = 0, signalVersion = 0;
@@ -705,19 +705,13 @@
     connection.toggleAttribute('data-live', live);
   }
 
-  function receptionSignal(packet) {
-    const name = packet?.decoded?.group_channel;
-    if (packet?.direction !== 'rx' || typeof name !== 'string'
-      || typeof packet.decoded.group_text !== 'string' || typeof packet.received_at !== 'string') return false;
-    const stamp = packet.received_at;
-    // Date.parse truncates microseconds. Keep the fractional part for comparison with SQLite.
-    const whole = Date.parse(stamp.replace(/\.\d+/, ''));
-    const fraction = Number(stamp.match(/\.\d+/)?.[0] ?? 0);
-    const time = whole / 1000 + fraction;
-    if (!Number.isFinite(time)) return false;
+  function channelSignal(name, marker) {
+    if (!Array.isArray(marker)) return false;
+    const [version, time, clockReversed] = marker;
+    if (!Number.isSafeInteger(version) || !Number.isFinite(time)) return false;
     const previous = signals.get(name);
-    if (previous && packet.number <= previous.number && time <= previous.time) return false;
-    signals.set(name, { number: packet.number, time, clockReversed: previous && time < previous.time,
+    if (previous && version <= previous.version) return false;
+    signals.set(name, { version, time, clockReversed: clockReversed || (previous && time < previous.time),
       until: performance.now() + signalLifetime });
     return true;
   }
@@ -743,7 +737,6 @@
       epoch++;
     }
     const status = frame.status ?? {};
-    const archive = status.archive;
     const nextPolicy = ['public_policy_revision', 'public_view_revision'].map((key, index) =>
       snapshot || Object.hasOwn(status, key) ? status[key] ?? null : policyStatus[index]);
     if (policyStatus && nextPolicy.some((value, index) => value !== policyStatus[index])) {
@@ -751,27 +744,27 @@
       invalidate();
     }
     policyStatus = nextPolicy;
-    if (snapshot || (Object.hasOwn(status, 'dropped') && status.dropped !== dropped)) {
+    if (snapshot || frame.resync) {
       catchCommitUntil = performance.now() + 6500;
       if (!snapshot) epoch++;
     }
-    if (snapshot || Object.hasOwn(status, 'dropped')) dropped = status.dropped;
     if (snapshot || Object.hasOwn(status, 'connected')) mqttConnected = status.connected;
     setConnection(mqttConnected ? 'Live' : 'MQTT getrennt', mqttConnected === true);
-    let relevant = snapshot;
-    const packets = snapshot ? (frame.groups ?? []).map(group => group.latest) : (frame.receptions ?? []);
-    for (const packet of packets) if (receptionSignal(packet)) relevant = true;
-    const committed = archive && archive.saved !== streamStatus?.saved;
+    let relevant = snapshot || frame.resync;
+    for (const [name, marker] of Object.entries(frame.channels ?? {})) {
+      if (channelSignal(name, marker)) relevant = true;
+    }
+    const committed = frame.committed === true;
     if (!snapshot && committed && performance.now() < catchCommitUntil) {
       catchCommitUntil = 0;
       epoch++;
       relevant = true;
     }
-    if (streamStatus?.error && archive && !archive.error) {
+    if (archiveError && status.archive_error === false) {
       epoch++;
       relevant = true;
     }
-    if (snapshot || archive) streamStatus = archive;
+    archiveError = status.archive_error;
     if (relevant) signalVersion++;
     if (relevant || committed) {
       wake++;
@@ -784,7 +777,7 @@
     clearTimeout(reconnectTimer);
     setConnection('Verbinden …');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const stream = socket = new WebSocket(`${protocol}//${location.host}/ws?stream=delta`);
+    const stream = socket = new WebSocket(`${protocol}//${location.host}/ws?stream=signal`);
     handshakeTimer = setTimeout(() => stream.close(), 12000);
     stream.onmessage = event => { if (socket === stream) receive(event); };
     stream.onerror = () => stream.close();

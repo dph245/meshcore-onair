@@ -2,6 +2,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from datetime import datetime
 import json
 import tempfile
 from unittest.mock import patch
@@ -21,7 +22,7 @@ def exercise(browser, worker, archive):
     sockets, calls, errors = [], [], []
     hold = []
     page.on('pageerror', lambda error: errors.append(str(error)))
-    page.route_web_socket('**/ws?stream=delta', lambda route: sockets.append(route))
+    page.route_web_socket('**/ws?stream=signal', lambda route: sockets.append(route))
 
     def respond(route):
         parts = urlsplit(route.request.url)
@@ -49,16 +50,24 @@ def exercise(browser, worker, archive):
             page.wait_for_timeout(50)
         raise AssertionError(f'{len(sockets)} sockets, expected {count}')
 
+    previous_saved = 0
+    marker_versions = {}
+
     def frame(seq, *, saved=0, rows=(), revision=0, snapshot=False, connected=True):
+        nonlocal previous_saved
         payload = {
             'seq': seq, 'type': 'snapshot' if snapshot else 'delta',
-            'status': {'connected': connected, 'archive': {'saved': saved},
+            'status': {'connected': connected, 'archive_error': False,
                        'public_view_revision': revision, 'public_policy_revision': str(revision)},
+            'channels': {
+                row['decoded']['group_channel']: [marker_versions.setdefault(row['number'], seq),
+                                                  datetime.fromisoformat(row['received_at']).timestamp(), False]
+                for row in rows
+            },
         }
-        if snapshot:
-            payload['groups'] = [{'latest': row} for row in rows]
-        else:
-            payload['receptions'] = rows
+        if not snapshot:
+            payload['committed'] = saved != previous_saved
+        previous_saved = saved
         sockets[-1].send(json.dumps(payload))
 
     page.route(URL + '/**', respond)

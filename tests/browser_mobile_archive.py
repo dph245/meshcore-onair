@@ -29,7 +29,7 @@ def exercise(browser, worker, width, height, scheme):
     pending = {}
     page.on('pageerror', lambda error: errors.append(str(error)))
     # Live updates have their own suite. Keep these paging and layout fixtures static.
-    page.route_web_socket('**/ws?stream=delta', lambda _: None)
+    page.route_web_socket('**/ws?stream=signal', lambda _: None)
 
     def respond(route):
         nonlocal detail_requests

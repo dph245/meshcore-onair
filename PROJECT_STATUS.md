@@ -1,5 +1,14 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 4b
+
+Stand 30.11.2026. `/mobile` nutzt `/ws?stream=signal` für gebündelte
+Archivabrufe. Das 60-Sekunden-Replay ergab 3.928 B unkomprimiertes
+WebSocket-JSON gegenüber 24.310.127 B aus Sprint 4 (−99,984 %).
+Die fünf zusätzlichen Archivabrufe lieferten 2.845 B JSON. Mobile-
+und Desktop-Live-Regressionen bestanden.
+[Signalprofil, Messung und Abnahme](docs/onair-mobile.md#sprint-4b--websocket-signalprofil).
+
 ## OnAir Mobile, Sprint 4
 
 Stand 30.11.2026. `/mobile` nutzt den sequenzierten WebSocket als Signal

@@ -298,10 +298,11 @@ class PublicRepeaterTests(unittest.TestCase):
 
 
 class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
-    async def open_stream(self, dashboard, *, delta=True):
+    async def open_stream(self, dashboard, *, delta=True, signal=False):
         incoming, outgoing = asyncio.Queue(), asyncio.Queue()
         incoming.put_nowait({'type': 'websocket.connect'})
-        scope = dict(type='websocket', query_string=b'stream=delta' if delta else b'',
+        query = b'stream=signal' if signal else b'stream=delta' if delta else b''
+        scope = dict(type='websocket', query_string=query,
                      app=SimpleNamespace(state=SimpleNamespace(dashboard=dashboard)))
         task = asyncio.create_task(websocket(WebSocket(scope, incoming.get, outgoing.put)))
 
@@ -319,6 +320,75 @@ class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
                 payload = json.loads((await outgoing.get())['text'])
                 if predicate(payload):
                     return payload
+
+    async def test_mobile_signals_project_visible_channels_and_wake_after_commit(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        archive = Archive(Path(folder) / 'signal.sqlite3')
+        archive.close()
+        dashboard = Dashboard(archive)
+        progress = {'saved': 0, 'error': None}
+        dashboard.archive_status = progress.copy
+        now = time.time()
+
+        def group(channel, stamp, *, hops=(VISIBLE,), origin=VISIBLE, direction='rx'):
+            packet = flood(stamp, hops, origin)
+            decoded = dict(packet.decoded, payload_type=5, group_channel=channel, group_text='Text')
+            return replace(packet, decoded=decoded, direction=direction)
+
+        mobile = await self.open_stream(dashboard, signal=True)
+        initial = await self.frame(mobile)
+        self.assertEqual(set(initial), {'type', 'seq', 'status', 'channels'})
+        self.assertEqual(initial['channels'], {})
+        with archive.connect() as db, db:
+            db.execute('INSERT INTO repeater_admin(public_key,ignored) VALUES (?,1)', (HIDDEN,))
+        for packet in (group('Public', now + .5), group('Public', now),
+                       group('HiddenObserver', now, origin=f' {HIDDEN.upper()} '),
+                       group('HiddenHop', now, hops=(HIDDEN,)),
+                       group('LocalTx', now, direction='tx')):
+            dashboard.accept_packet(packet)
+        pump = asyncio.create_task(dashboard.pump())
+        try:
+            reset = await self.frame(mobile)
+            self.assertEqual(reset['type'], 'snapshot')
+            self.assertEqual(reset['channels'], {})
+            self.assertNotEqual(reset['status']['public_policy_revision'], initial['status']['public_policy_revision'])
+            update = await self.frame(mobile)
+            self.assertEqual(update['seq'], reset['seq'] + 1)
+            self.assertEqual(set(update['channels']), {'Public'})
+            self.assertEqual(update['channels']['Public'],
+                             [update['seq'], datetime.fromisoformat(iso(now)).timestamp(), True])
+            self.assertEqual(set(update['status']), {
+                'connected', 'archive_error', 'public_policy_revision', 'public_view_revision',
+            })
+            self.assertEqual(set(update), {'type', 'seq', 'status', 'channels', 'committed', 'resync'})
+            self.assertFalse(update['committed'])
+
+            reconnect = await self.open_stream(dashboard, signal=True)
+            resumed = await self.frame(reconnect)
+            self.assertEqual(resumed['channels'], update['channels'])
+            progress['saved'] += 1
+            for stream in (mobile, reconnect):
+                committed = await self.frame(stream)
+                self.assertEqual(committed['seq'], update['seq'] + 1)
+                self.assertEqual(committed['channels'], {})
+                self.assertTrue(committed['committed'])
+
+            # Policy invalidation also clears the retained signal watermarks.
+            with archive.connect() as db, db:
+                db.execute('UPDATE repeater_admin SET ignored=0 WHERE public_key=?', (HIDDEN,))
+            invalidation = await self.frame(mobile)
+            self.assertEqual(invalidation['type'], 'snapshot')
+            self.assertEqual(invalidation['channels'], {})
+            self.assertNotEqual(invalidation['status']['public_policy_revision'],
+                                reset['status']['public_policy_revision'])
+            progress['saved'] += 1
+            recovery = await self.frame(mobile, lambda frame: frame.get('committed'))
+            self.assertGreater(recovery['seq'], invalidation['seq'])
+            self.assertEqual(recovery['channels'], {})
+        finally:
+            pump.cancel()
+            with suppress(asyncio.CancelledError):
+                await pump
 
     async def test_policy_change_replaces_raw_snapshots_and_filters_both_update_formats(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())

@@ -402,6 +402,58 @@ Policy-Wechsel, Verbindungsabbruch, Sequenzlücke, Wiederaktivierung,
 Kanallisten-Aktualisierung sowie Scrollposition und Sprunghinweis ab.
 Die Tests liefen lokal mit Touch-Emulation.
 
+## Sprint 4b · WebSocket-Signalprofil
+
+Mobile verbindet sich über `/ws?stream=signal`. Dieses Profil hat eine
+eigene Sequenz. Snapshots liefern MQTT-Verbindungsstatus, Archivfehler
+als Wahrheitswert, öffentliche Policy-Revisionen und jüngste Kanalmarker.
+Jeder Kanalmarker enthält seine Sequenz, den OnAir-Empfangszeitpunkt in
+Unix-Sekunden und ein Kennzeichen für rückwärts laufende Empfangszeit.
+Pro Batch wird höchstens ein Marker je Kanal gesendet. Dafür zählen
+dekodierte Group-Text-RX nach der öffentlichen Observer- und
+Pfadprüfung. Desktop verwendet weiterhin `/ws?stream=delta` oder `/ws`.
+
+Kanalmarker bleiben für 35 Sekunden im Serverpuffer und sind dadurch
+auch nach einem Reconnect verfügbar. Ein Archiv-Commit kann in dieser
+Zeit einen ausstehenden Abruf wecken. Nach einem Snapshot oder Verlust
+in der Live-Queue gilt zusätzlich ein Nachholfenster von 6,5 Sekunden.
+Der Commit-Hinweis meldet einen Fortschritt des Writers und enthält
+keine Paketanzahl oder Kanalzuordnung. Die betroffenen Inhalte stammen
+aus den öffentlichen Archiv-APIs. Bei einem Policy-Wechsel ersetzt ein
+Snapshot die wartenden Frames und verwirft bisherige Kanalmarker.
+Bei Rückstau ersetzt ein kompakter Snapshot die wartenden Frames.
+
+### 60-Sekunden-Replay und Abnahme
+
+Direktvergleich mit dem Mobile-Client aus Sprint 4 bis Archiv-ID
+2.770.708. Beide Läufe verwendeten dieselben 76 Pakete mit 23 dekodierten
+`Public`-Empfängen, 46 Live-Gruppen im Ausgangspuffer und 2.034
+Noise-Samples aus einem gemeinsamen Abzug. Frames liefen im
+250-ms-Raster und Archiv-Commits alle fünf Sekunden in eine temporäre
+SQLite-Datei. In Chromium mit Touch-Emulation bei 393 × 852 CSS-Pixeln
+war der `Public`-Verlauf geöffnet.
+
+| Messgröße | Sprint 4 · Paketdeltas | Sprint 4b · Signale |
+| --- | ---: | ---: |
+| WebSocket-Snapshot, UTF-8 | 1.907.899 B | 146 B |
+| WebSocket-Deltas, UTF-8 | 48 / 22.402.228 B | 19 / 3.782 B |
+| WebSocket gesamt, UTF-8 | 24.310.127 B | 3.928 B |
+| Zusätzliche Archivabrufe / JSON | 6 / 3.129 B | 5 / 2.845 B |
+| Neue / entfernte Zeilen / Zählertextänderungen | 1 / 0 / 4 | 1 / 0 / 4 |
+| Chromium Layout / Stilberechnung / JavaScript | 0,89 / 0,47 / 23,06 ms | 1,46 / 0,59 / 6,13 ms |
+
+Das unkomprimierte WebSocket-Volumen sank um **99,984 %**. Die Werte
+messen JSON im lokalen Replay ohne Transport-Header. Chromium-Zeiten
+und die Anzahl der zeitgesteuerten Abrufe stammen aus je einem Lauf.
+Der ursprünglich dokumentierte Sprint-4-Lauf hatte bei 2.035 Noise-Samples
+ebenfalls fünf zusätzliche Archivabrufe.
+
+308 Python-Tests bestanden. Der WebSocket-Integrationstest prüft die
+öffentliche Observer- und Pfadsichtbarkeit, die Bündelung pro Kanal,
+verspätete Archiv-Commits, Reconnect und Policy-Invalidierung. Die
+Chromium-Prüfungen für Mobile Live, mobile Archivansichten und Desktop
+Live bestanden.
+
 ## Prüfung in Sprint 0
 
 18 gezielte Bestandstests zu Kanaldekodierung, Live-Puffer und öffentlichen

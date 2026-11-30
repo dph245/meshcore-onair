@@ -41,6 +41,9 @@ from onair_observer_radio import (MAX_CLOCK_LEAD, observer_identity, radio_repor
 MAX_RAW_PACKETS = 500
 MAX_GROUPS = 500
 MAX_RECEPTIONS = 50
+MOBILE_SIGNAL = "signal"
+MOBILE_SIGNAL_LIFETIME = 35
+MOBILE_CATCHUP_WINDOW = 6.5
 STATIC = Path(__file__).parent / "static"
 
 
@@ -112,8 +115,11 @@ class Dashboard:
             self._record_contact(radio['origin_id'], radio.get('origin'), radio['last_confirmed_at'])
         self.store = PacketStore()
         self.incoming = Queue(maxsize=2048)
-        self.listeners = {}  # Queue -> whether the client requested reception deltas
+        self.listeners = {}  # Queue -> legacy (False), packet delta (True) or MOBILE_SIGNAL
         self.sequence = 0
+        self.signal_sequence = 0
+        self._recent_channels = {}  # Channel -> (internal packet number, wire marker, monotonic expiry)
+        self._signal_catchup_until = 0
         self._websocket_snapshot = None
         self._policy_lock = asyncio.Lock()
         self.public_policy = RepeaterPolicy()
@@ -239,13 +245,80 @@ class Dashboard:
             self.public_revision += 1
             self.store = PacketStore()
             self.sequence += 1
+            self.signal_sequence += 1
+            self._recent_channels.clear()
             self._websocket_snapshot = None
             if self.listeners:
-                snapshot = self.snapshot_payload(self.status())
-                for queue in self.listeners:
+                snapshots = {}
+                for queue, profile in self.listeners.items():
+                    signal = profile == MOBILE_SIGNAL
+                    if signal not in snapshots:
+                        snapshots[signal] = (self.signal_snapshot() if signal
+                                             else self.snapshot_payload(self.status()))
                     while not queue.empty():
                         queue.get_nowait()
-                    queue.put_nowait(snapshot)
+                    queue.put_nowait(snapshots[signal])
+
+    def _signal_status(self, archive):
+        return {"connected": self.connected, "archive_error": bool(isinstance(archive, dict) and archive.get("error")),
+                "public_view_revision": self.public_revision,
+                "public_policy_revision": self.public_policy_revision}
+
+    def signal_snapshot(self):
+        archive = self.archive_status() if hasattr(self, 'archive_status') else None
+        now = time.monotonic()
+        self._signal_catchup_until = now + MOBILE_CATCHUP_WINDOW
+        return _encode_websocket_message({
+            "type": "snapshot", "seq": self.signal_sequence, "status": self._signal_status(archive),
+            "channels": {name: marker for name, (_, marker, until) in self._recent_channels.items()
+                         if until > now},
+        })
+
+    def _broadcast_signal(self, receptions, status, previous_status):
+        now = time.monotonic()
+        self._recent_channels = {name: entry for name, entry in self._recent_channels.items()
+                                 if entry[2] > now}
+        channels = {}
+        # The pump supplies only the public projection. Keep one watermark per channel.
+        for packet in receptions:
+            decoded = packet["decoded"]
+            name = decoded.get("group_channel")
+            if (packet["direction"] != "rx" or not isinstance(name, str)
+                    or not isinstance(decoded.get("group_text"), str)):
+                continue
+            stamp = datetime.fromisoformat(packet["received_at"]).timestamp()
+            number = packet["number"]
+            previous = self._recent_channels.get(name)
+            reversed_clock = False
+            if previous is not None:
+                previous_number, (_, previous_stamp, previous_reversed), _ = previous
+                if number <= previous_number and stamp <= previous_stamp:
+                    continue
+                reversed_clock = stamp < previous_stamp or (name in channels and previous_reversed)
+            marker = [self.signal_sequence + 1, stamp, reversed_clock]
+            channels[name] = marker
+            self._recent_channels[name] = (number, marker, now + MOBILE_SIGNAL_LIFETIME)
+
+        archive = status["archive"]
+        previous_archive = previous_status["archive"] if previous_status else None
+        archive = archive if isinstance(archive, dict) else {}
+        previous_archive = previous_archive if isinstance(previous_archive, dict) else {}
+        resync = previous_status is not None and status["dropped"] != previous_status["dropped"]
+        if resync:
+            self._signal_catchup_until = now + MOBILE_CATCHUP_WINDOW
+        # Writer progress is a wake-up for pending public receptions or catch-up.
+        # The archive's global packet count stays server-side.
+        committed = (bool(self._recent_channels or now < self._signal_catchup_until)
+                     and archive.get("saved", 0) != previous_archive.get("saved", 0))
+        compact = self._signal_status(archive)
+        status_changed = (previous_status is None or any(
+            compact[key] != previous_status[key] for key in compact if key != "archive_error"
+        ) or compact["archive_error"] != bool(previous_archive.get("error")))
+        if not (channels or committed or resync or status_changed):
+            return None
+        self.signal_sequence += 1
+        return {"type": "delta", "seq": self.signal_sequence, "status": compact,
+                "channels": channels, "committed": committed, "resync": resync}
 
     def snapshot_payload(self, status):
         # Status includes the store's monotonically increasing reception count.
@@ -266,6 +339,7 @@ class Dashboard:
         # includes this batch, so the first update following it must be N + 1.
         self.sequence += 1
         self._websocket_snapshot = None
+        signal = self._broadcast_signal(receptions, status, previous_status)
         if not self.listeners:
             return
         updates = {}
@@ -285,6 +359,20 @@ class Dashboard:
             else:
                 update_status.pop("observer_activity")
         for queue, delta in self.listeners.items():
+            if delta == MOBILE_SIGNAL:
+                if signal is None:
+                    continue
+                if queue.full():
+                    while not queue.empty():
+                        queue.get_nowait()
+                    if "signal_snapshot" not in updates:
+                        updates["signal_snapshot"] = self.signal_snapshot()
+                    queue.put_nowait(updates["signal_snapshot"])
+                else:
+                    if MOBILE_SIGNAL not in updates:
+                        updates[MOBILE_SIGNAL] = _encode_websocket_message(signal)
+                    queue.put_nowait(updates[MOBILE_SIGNAL])
+                continue
             if queue.full():
                 while not queue.empty():
                     queue.get_nowait()
@@ -763,8 +851,12 @@ async def websocket(websocket: WebSocket):
     dashboard = websocket.app.state.dashboard
     await dashboard.refresh_policy()
     queue = asyncio.Queue(maxsize=8)
-    queue.put_nowait(dashboard.snapshot_payload(dashboard.status()))
-    dashboard.listeners[queue] = websocket.query_params.get("stream") == "delta"
+    stream = websocket.query_params.get("stream")
+    profile = MOBILE_SIGNAL if stream == MOBILE_SIGNAL else stream == "delta"
+    snapshot = (dashboard.signal_snapshot() if profile == MOBILE_SIGNAL
+                else dashboard.snapshot_payload(dashboard.status()))
+    queue.put_nowait(snapshot)
+    dashboard.listeners[queue] = profile
 
     async def send():
         while True:
