@@ -1,8 +1,19 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 2b
+
+Stand 30.11.2026. `/mobile` lädt konfigurierte Kanäle und echte
+Archivnachrichten. Die kompakte Archivroute korreliert sichtbare
+Empfänge in festen 30-Sekunden-Fenstern und erhält stabile Gruppen über
+Seitengrenzen. Beim Nachladen bleibt der sichtbare Ausschnitt erhalten.
+Pfadfolgen und Empfänge werden bei unvollständiger Evidenz als
+Untergrenzen dargestellt. Empfangsdetails sind deaktiviert. Abnahme,
+Laufzeiten und Antwortgrößen stehen in der
+[Mobile-Spezifikation](docs/onair-mobile.md#sprint-2b--mobiles-archiv).
+
 ## OnAir Mobile, Sprint 2a
 
-Stand 30.11.2026. Der lokale Prototyp unter `/mobile` zeigt Kanäle,
+Stand 30.11.2026 vor Sprint 2b. Der lokale Prototyp zeigte Kanäle,
 Nachrichtenverläufe und exemplarische Empfangsdetails mit gekennzeichneten
 Testdaten. Chromium prüfte die Ansichten bei 360, 393 und 430 CSS-Pixeln
 im Hochformat in beiden Farbschemata sowie Touch-Navigation und den

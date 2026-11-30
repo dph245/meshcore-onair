@@ -21,6 +21,7 @@ import onair_channels
 from onair_admin import router as admin_router
 from onair_admin_auth import AdminAuth, AdminBoundary
 from onair_archive import Archive
+from onair_mobile_archive import StaleMobileCursor
 from onair_replay import ReplayLimitError
 from onair_distance import AnalysisLimitError, MAX_PAIR_RECEPTIONS
 from onair_positions import PositionUnavailable
@@ -445,6 +446,19 @@ def search_archive(q: str = Query('', max_length=200), kind: str = '', channel: 
         return app.state.archive.search(q, kind, channel, observer_hash, since, until, before, limit)
     except sqlite3.OperationalError as exc:
         raise HTTPException(503, 'Archiv momentan nicht verfügbar. Bitte Suche eingrenzen.') from exc
+
+
+@app.get('/api/archive/messages')
+def search_mobile_messages(channel: str = Query(min_length=1),
+                           cursor: str | None = Query(None, max_length=4096)):
+    if channel not in onair_channels.CHANNELS:
+        raise HTTPException(404, 'Unbekannter Kanal.')
+    try:
+        return app.state.archive.mobile_messages(channel, cursor)
+    except StaleMobileCursor as exc:
+        raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
 
 
 @app.get('/api/archive/stats')

@@ -83,3 +83,5 @@ tests/*
 !tests/browser_prefix_explorer.py
 !tests/test_trace_history.py
 !tests/browser_trace_links.py
+!tests/test_mobile_archive.py
+!tests/browser_mobile_archive.py

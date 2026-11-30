@@ -139,8 +139,8 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | Sprint | Abnahmeziel |
 | --- | --- |
 | 1 · Korrelation | Abgeschlossen. Archivstichproben und synthetische Fälle ausgewertet, Fenster empfohlen und Kandidatenabfragen gemessen. Kontrollierte Funkreferenz ausstehend. |
-| 2a · Visueller Mobile-first-Prototyp | Bereit zur manuellen Designabnahme. Kanalliste, Nachrichtenverlauf und exemplarische Empfangsdetails unter `/mobile` mit gekennzeichneten lokalen Testdaten. |
-| 2 · Mobiles Archiv | Eigener Einstieg, Kanalauswahl und Chatverlauf mit begrenztem Paging. Schmale Mobilansicht, Zeitangaben und bestehende Desktop-Routen prüfen. |
+| 2a · Visueller Mobile-first-Prototyp | Historischer Stand der Designabnahme mit lokalen Testdaten. Die Gestaltung ist die Grundlage für Sprint 2b. |
+| 2b · Mobiles Archiv | Abgeschlossen. `/mobile` liest echte Archivnachrichten mit gruppenstabilem Paging. Empfangsdetails folgen in Sprint 3. |
 | 3 · Empfangsdetails | Alle auffindbaren öffentlichen Belege einer Gruppe paginiert öffnen. Tests für Hash-Kollisionen, Seitenübergänge, Ignore, fehlende Messwerte und mehrdeutige Pfade. Erst danach Bedarf für eine Projektion entscheiden. |
 | 4 · Live | Reconnect, verspätete Archiv-Commits, Policy-Wechsel und doppelte Ereignisse testen. Datenvolumen und Desktop-Verhalten vergleichen. |
 | 5 · Karte und Topologie | Beobachtete Pfade mit zeitbezogenen, freigegebenen Positionen darstellen. Mehrdeutige Hops, datierte Overrides und fehlende Abschnitte im Browser prüfen. |
@@ -161,6 +161,86 @@ Die Browseranfragen beschränkten sich dabei auf das HTML und die drei
 lokalen Assets. Alle 297 Python-Tests bestanden, einschließlich der
 Prüfung der versionierten Assets für `/` und `/mobile`. Die manuelle
 Designabnahme steht aus.
+
+## Sprint 2b · Mobiles Archiv
+
+`/mobile` lädt die konfigurierten Kanäle aus `GET /api/channels` und
+Nachrichten auf Abruf aus `GET /api/archive/messages?channel=…`. Die
+kompakte Archivroute liefert bis zu 30 Gruppen, den nächsten opaken Cursor
+und das Merkmal `search_limited`. Je Gruppe enthält sie die öffentliche
+Anker-ID, den entschlüsselten Text, erste und letzte sichtbare
+OnAir-Empfangszeit (Unix-Sekunden) und je einen Zähler samt
+Vollständigkeitsmerkmal für Archivempfänge und Pfadfolgen. Die
+Browseransicht zeigt OnAir-Empfangszeiten in lokaler Zeit und erhält beim
+Nachladen den sichtbaren Ausschnitt. Empfangsdetails sind deaktiviert.
+Kanalvorschauen erfordern zusätzliche Abfragen und sind zurückgestellt.
+
+Die Timeline blättert absteigend nach Archiv-ID des Gruppenankers.
+Innerhalb einer Payload-Identität entscheidet die chronologische Ordnung
+aus Empfangszeit und ID. Von einer zu prüfenden Zeile aus sucht die
+Korrelation rückwärts bis zum ersten Abstand über 30 Sekunden. Ab dort
+bildet sie die inklusiven, am ersten sichtbaren Empfang fixierten Fenster.
+Die Implementierung liest die zeitlich begrenzte Kandidatenmenge direkt
+über `packets_received`. Da sie für abweichende oder fehlende
+Observer-Hashes ohnehin benötigt wird, spart sie eine zweite Abfrage über
+den Hash-Index. Übereinstimmung verlangt Typ, Version und Bytegleichheit
+der vollständigen Payload. Die zentrale öffentliche Leseregel gilt vor
+Ankerbildung und Zählung in derselben Lesetransaktion.
+
+Der authentifiziert verschlüsselte Cursor bindet Kanal, Archiv-Obergrenze
+und öffentliche Policy-Revision. Bei erschöpftem Suchbudget setzt er
+auch eine laufende Ankersuche fort. Bei Policy-Wechsel oder Serverneustart
+beginnt die Ansicht nach HTTP 409 auf Abruf neu. Die API-Antworten werden
+mit `Cache-Control: no-store` ausgeliefert. Bereits geladene Seiten
+bleiben für Zurück/Vorwärts im Arbeitsspeicher bis zum Neuladen oder bis
+eine Cursor-Invalidierung erkannt wird.
+
+Die Suche nutzt ein Arbeitsbudget von 2.000 verarbeiteten bzw. gelesenen
+Kandidaten pro Antwort, mit begrenztem Überhang für den laufenden Batch und
+eine bereits begonnene Zählung. Eine SQLite-Abfrage kann bei zwei Sekunden
+Gesamtbudget mit HTTP 503 abbrechen. Jeder sichtbare Archiv-RX ist ein
+Beleg. Die Pfadzahl zählt unterschiedliche archivierte Folgen von
+Hop-Präfixen in ihrer übertragenen Breite. Die leere Folge zählt als eine
+beobachtete Folge ohne Hops. Liegen mehr als 512 zusätzliche Kandidaten
+im Fenster, kennzeichnet die API beide Zähler als Untergrenzen. Fehlende
+Pfadangaben begrenzen nur die Pfadzahl. Identische Aussendungen innerhalb
+des Fensters bleiben mehrdeutig. Die Zähler beziehen sich auf öffentliche
+Archivbelege.
+
+### Messung und Abnahme
+
+Schema 19, SQLite im Lesemodus, bis Paket-ID 2.766.524. Sechs konfigurierte
+Kanäle einschließlich `Public`, jeweils höchstens drei Seiten, drei
+Durchläufe. Kein vollständiger Archivscan. `EXPLAIN QUERY PLAN` ergab
+Index-Seeks über `packets_channel_id` für die Timeline und
+`packets_received` in beiden Zeitrichtungen ohne zusätzliche Sortierung.
+Die Laufzeit enthält SQLite, öffentliche Leseregel, Korrelation und lokale
+UTF-8-JSON-Serialisierung. Die Größen gelten ohne HTTP-Header und
+Kompression.
+
+| Messgröße | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Laufzeit pro Seite | 11,8 ms | 20,1 ms | 23,3 ms |
+| JSON pro Seite | 5.374 B | 7.822 B | 7.822 B |
+| Nachrichten pro Seite | 25 | 30 | 30 |
+
+39 Seiten lieferten insgesamt 864 Gruppen über alle Wiederholungen.
+Bei 18 Seiten begrenzte das Arbeitsbudget die Seitensuche. Die Suche war
+jeweils fortsetzbar. Alle gezeigten Zähler waren in der Stichprobe
+vollständig. Begrenzte Zähler und fortsetzbare Ankersuche wurden zusätzlich
+synthetisch geprüft.
+
+Die gezielten Python-Tests nutzen temporäre SQLite-Dateien. Chromium
+prüfte bei 360, 393 und 430 CSS-Pixeln beide Farbschemata, Touch, leere
+Kanäle, Lade- und Fehlerzustände mit Wiederholung, Scrollposition beim
+Nachladen und Navigieren sowie eine verringerte Viewport-Höhe. Die
+Browserprüfung speist ausschließlich das temporäre Testarchiv ein.
+Der ASGI-Lauf erreichte innerhalb der Sandbox erneut sein Zeitlimit.
+Außerhalb der Sandbox bestanden alle 302 Python-Tests, einschließlich
+der betroffenen Archiv-HTTP- und WebSocket-Policy-Bestandstests. Der
+Gesamtlauf meldete `ResourceWarning` zu nicht geschlossenen
+SQLite-Verbindungen. Die kontrollierte Funkreferenz und die manuelle
+Abnahme auf einem physischen Mobilgerät stehen aus.
 
 ## Prüfung in Sprint 0
 

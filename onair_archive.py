@@ -34,6 +34,7 @@ from onair_neighbors import (record_path, record_path_pairs, rebuild_path_pairs,
                              neighbor_summary, neighbor_page, neighbor_map)
 from onair_distance import INDEX_SQL, analyze as analyze_distance, response as distance_response
 import onair_admin_history as admin_history
+from onair_mobile_archive import messages as mobile_messages
 from onair_positions import (MODES as POSITION_MODES, backup_before_migration,
                              migrate as migrate_positions, maintain as maintain_positions,
                              evaluate as evaluate_positions)
@@ -941,6 +942,10 @@ class Archive:
                               where + ' ORDER BY public_key LIMIT ?', args + [limit + 1]).fetchall()
         items = [dict(row) for row in rows[:limit]]
         return {'items': items, 'next_after': items[-1]['public_key'] if len(rows) > limit else None}
+
+    def mobile_messages(self, channel, cursor=None):
+        with self.connect() as db:
+            return mobile_messages(db, channel, cursor)
 
     def search(self, q='', kind='', channel='', observer_hash='', since=None, until=None, before=None, limit=50):
         clauses, args = [], []

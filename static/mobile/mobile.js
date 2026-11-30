@@ -8,16 +8,16 @@
   const themeLabel = document.querySelector('#theme-label');
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
   const themeKey = 'onair-mobile-theme';
-  const scrollPositions = new Map();
+  const archives = new Map();
+  const tones = ['mint', 'blue', 'violet', 'sand'];
   const dateFormat = new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC',
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
-  const shortDateFormat = new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit', month: '2-digit', timeZone: 'UTC',
-  });
-  const signalFormat = new Intl.NumberFormat('de-DE', { signDisplay: 'exceptZero' });
-  const latestDate = demo[0].messages.at(-1).date;
+  const dayFormat = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' });
+  const timeFormat = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
   let current;
+  let channels;
+  let channelScroll = 0;
   let theme;
 
   function node(tag, className, ...children) {
@@ -27,145 +27,224 @@
     return element;
   }
 
-  function button(className, ...children) {
-    const element = node('button', className, ...children);
+  function action(label, callback, className = 'archive-action') {
+    const element = node('button', className, label);
     element.type = 'button';
+    element.addEventListener('click', callback);
     return element;
   }
 
-  function timeLabel(message, label = message.time) {
-    const time = node('time', '', label);
-    time.dateTime = `${message.date}T${message.time}`;
-    return time;
+  function notice(text, retry = null) {
+    const line = node('p', '', text);
+    line.setAttribute('role', 'status');
+    const message = node('div', 'archive-notice', line);
+    if (retry) message.append(action('Erneut versuchen', retry));
+    return message;
   }
 
-  function totals(message) {
-    return [
-      new Set(message.receptions.map(receipt => receipt.observer)).size,
-      new Set(message.receptions.map(receipt => receipt.path.join('/'))).size,
-      message.receptions.length,
-    ];
+  function status(text) {
+    const line = node('p', 'archive-status', text);
+    line.setAttribute('role', 'status');
+    return line;
   }
 
-  function receptionLabels(message) {
-    const [observers, paths, receipts] = totals(message);
-    return [
-      `${observers} Observer`,
-      `${paths} ${paths === 1 ? 'Pfad' : 'Pfade'}`,
-      `${receipts} ${receipts === 1 ? 'Empfang' : 'Empfänge'}`,
-    ];
+  async function request(path, view) {
+    const response = await fetch(path, { signal: view.controller.signal, cache: 'no-store' });
+    if (!response.ok) throw Object.assign(new Error('OnAir-Archiv'), { status: response.status });
+    return response.json();
   }
 
   function channelList() {
     const heading = node('h1', 'page-title', 'Kanäle');
     heading.tabIndex = -1;
     const list = node('ul', 'channel-list');
-    for (const channel of demo) {
-      const latest = channel.messages.at(-1);
-      const when = latest.date === latestDate ? latest.time : shortDateFormat.format(new Date(latest.date));
-      const row = button('channel-row',
-        node('span', `channel-icon ${channel.tone}`, '#'),
-        node('span', 'channel-copy',
-          node('span', 'channel-name', channel.name),
-          node('span', 'preview', node('strong', '', `${latest.sender}: `), latest.text)),
-        node('span', 'channel-end', timeLabel(latest, when), node('span', 'chevron')));
+    for (const [index, name] of channels.entries()) {
+      const row = action('', () => navigate(name), 'channel-row');
+      row.replaceChildren(
+        node('span', `channel-icon ${tones[index % tones.length]}`, '#'),
+        node('span', 'channel-name', name),
+        node('span', 'channel-end', node('span', 'chevron')));
       row.firstChild.setAttribute('aria-hidden', 'true');
-      row.id = `channel-${channel.id}`;
-      row.addEventListener('click', () => navigate({ channel: channel.id }));
+      row.dataset.channel = name;
       list.append(node('li', '', row));
     }
     return node('section', 'channels',
-      node('div', 'section-title', heading, node('span', 'section-count', `${demo.length} Kanäle`)),
-      list);
+      node('div', 'section-title', heading, node('span', 'section-count',
+        `${channels.length} ${channels.length === 1 ? 'Kanal' : 'Kanäle'}`)),
+      channels.length ? list : notice('Keine Kanäle verfügbar.'));
   }
 
-  const senderTones = { Mira: 'mint', Jaro: 'blue', Nika: 'violet', Klee: 'sand', Lina: 'violet', Ivo: 'blue' };
-
-  function messageBody(message) {
-    const tone = senderTones[message.sender];
-    return [
-      node('span', 'message-heading', node('strong', `sender ${tone}`, message.sender), timeLabel(message)),
-      node('span', 'message-text', message.text),
-    ];
+  async function loadChannels(view) {
+    screen.replaceChildren(status('Kanäle werden geladen …'));
+    try {
+      const result = await request('/api/channels', view);
+      if (current !== view) return;
+      channels = result.channels;
+      showChannels(view);
+    } catch {
+      if (current === view) screen.replaceChildren(
+        notice('Kanäle konnten nicht geladen werden.', () => loadChannels(view)));
+    }
   }
 
-  function chat(channel) {
-    const timeline = node('div', 'timeline');
+  function showChannels(view) {
+    screen.replaceChildren(channelList());
+    screen.scrollTop = channelScroll;
+    if (view.from) {
+      const row = [...screen.querySelectorAll('.channel-row')].find(item => item.dataset.channel === view.from);
+      (row || screen.querySelector('h1')).focus({ preventScroll: true });
+    }
+  }
+
+  function counter(count, complete, singular, plural) {
+    if (!complete && count === 0) return `${plural} unvollständig`;
+    return `${complete ? '' : 'Mind. '}${count} ${count === 1 ? singular : plural}`;
+  }
+
+  function messageRow(message, date) {
+    // MeshCore group text can carry a display name before the first ": ".
+    const separator = message.text.indexOf(': ');
+    const prefix = separator > 0 ? message.text.slice(0, separator) : '';
+    const sender = prefix && !/[\r\n]/.test(prefix) ? prefix : '';
+    const tone = tones[(sender.codePointAt(0) || 0) % tones.length];
+    const avatar = node('span', `avatar ${tone}`, sender ? [...sender][0] : '#');
+    avatar.setAttribute('aria-hidden', 'true');
+    const time = node('time', '', timeFormat.format(date));
+    time.dateTime = date.toISOString();
+    time.title = 'OnAir-Empfangszeit';
+    const meta = node('span', 'message-meta',
+      node('span', '', counter(message.receptions, message.receptions_complete, 'Empfang', 'Empfänge')),
+      node('span', 'meta-divider'),
+      node('span', '', counter(message.paths, message.paths_complete, 'Pfadfolge', 'Pfadfolgen')));
+    const bubble = node('div', 'message',
+      node('div', 'message-heading', node('strong', `sender ${tone}`, sender), time),
+      node('div', 'message-text', sender ? message.text.slice(separator + 2) : message.text), meta);
+    const row = node('article', 'message-row', avatar, bubble);
+    row.id = `message-${message.id}`;
+    return row;
+  }
+
+  function timelineItems(messages) {
+    const fragment = document.createDocumentFragment();
     let day;
-    for (const message of channel.messages) {
-      if (message.date !== day) {
-        day = message.date;
-        const date = node('time', '', dateFormat.format(new Date(day)));
-        date.dateTime = day;
-        timeline.append(node('div', 'day', date));
+    for (const message of messages) {
+      const date = new Date(message.first_received * 1000);
+      const key = dayFormat.format(date);
+      if (day !== key) {
+        const label = node('time', '', dateFormat.format(date));
+        label.dateTime = day = key;
+        fragment.append(node('div', 'day', label));
       }
-      const [observers, paths] = receptionLabels(message);
-      const bubble = button('message', ...messageBody(message),
-        node('span', 'message-meta', node('span', '', observers), node('span', 'meta-divider'),
-          node('span', '', paths), node('span', 'chevron')));
-      bubble.id = `message-${message.id}`;
-      bubble.addEventListener('click', () => navigate({ channel: channel.id, message: message.id }));
-      const avatar = node('span', `avatar ${senderTones[message.sender]}`, message.sender.at(0));
-      avatar.setAttribute('aria-hidden', 'true');
-      timeline.append(node('div', 'message-row', avatar, bubble));
+      fragment.append(messageRow(message, date));
     }
-    return timeline;
+    return { fragment, lastDay: day };
   }
 
-  function receptionDetail(channel, message) {
-    const reference = node('div', 'reference',
-      node('p', 'reference-channel', `# ${channel.name} · ${shortDateFormat.format(new Date(message.date))}`),
-      node('div', 'reference-body', ...messageBody(message)));
-    const summary = node('ul', 'summary', ...receptionLabels(message).map(label => {
-      const separator = label.indexOf(' ');
-      return node('li', '', node('strong', '', label.slice(0, separator)), label.slice(separator));
-    }));
-    const list = node('ul', 'reception-list');
-    for (const receipt of message.receptions) {
-      const time = timeLabel(message, `${message.time}:${String(receipt.second).padStart(2, '0')}`);
-      time.dateTime = `${message.date}T${time.textContent}`;
-      const route = node('div', 'route',
-        node('span', 'route-label', 'Pfad'),
-        ...receipt.path.map(hop => node('code', 'hop', hop)));
-      if (!receipt.path.length) route.append(node('span', '', 'Direkt'));
-      list.append(node('li', 'reception',
-        node('div', 'reception-heading', node('strong', '', receipt.observer), time),
-        node('div', 'measurements',
-          node('span', '', 'RSSI ', node('strong', '', `${signalFormat.format(receipt.rssi)} dBm`)),
-          node('span', '', 'SNR ', node('strong', '', `${signalFormat.format(receipt.snr)} dB`))),
-        route));
+  function pagingControls(view, error = false) {
+    const { archive, paging } = view;
+    paging.replaceChildren();
+    if (error) paging.append(status('Ältere Nachrichten konnten nicht geladen werden.'));
+    else if (archive.limited) paging.append(status('Archivsuche noch unvollständig.'));
+    if (archive.cursor) {
+      const label = error ? 'Erneut versuchen' : archive.limited ? 'Archivsuche fortsetzen' : 'Ältere Nachrichten laden';
+      paging.append(action(label, () => loadPage(view, true)));
     }
-    return node('section', 'details', reference, summary,
-      node('h2', 'reception-title', 'Observer-Empfänge'), list);
   }
 
-  function navigate(route) {
-    history.pushState(route, '');
-    render(route);
+  function showArchive(view, initial) {
+    const { archive } = view;
+    view.paging = node('div', 'archive-paging');
+    view.timeline = node('div', 'timeline', timelineItems(archive.messages).fragment);
+    pagingControls(view);
+    screen.replaceChildren(view.paging, view.timeline);
+    if (!archive.messages.length) {
+      view.empty = notice(archive.cursor ? 'Bisher keine Nachrichten gefunden.' : 'Keine Nachrichten im Archiv.');
+      screen.append(view.empty);
+    }
+    if (archive.messages.length || archive.cursor) {
+      screen.append(node('p', 'details-unavailable', 'Empfangsdetails sind noch nicht verfügbar.'));
+    }
+    screen.scrollTop = initial ? screen.scrollHeight : archive.scroll;
   }
 
-  function render(route = {}) {
+  async function loadPage(view, older = false) {
+    const { archive } = view;
+    const params = new URLSearchParams({ channel: view.channel });
+    if (older) {
+      params.set('cursor', archive.cursor);
+      const control = view.paging.querySelector('button');
+      control.disabled = true;
+      control.textContent = 'Ältere Nachrichten werden geladen …';
+      control.setAttribute('role', 'status');
+    } else screen.replaceChildren(status('Nachrichten werden geladen …'));
+
+    try {
+      const result = await request(`/api/archive/messages?${params}`, view);
+      if (current !== view) return;
+      const added = result.items.reverse();
+      archive.messages = added.concat(archive.messages);
+      archive.cursor = result.next_cursor;
+      archive.limited = result.search_limited;
+      if (!older) {
+        archives.set(view.channel, archive);
+        showArchive(view, true);
+        return;
+      }
+
+      // Measure after loading, since the user may have scrolled during the request.
+      const anchor = view.timeline.querySelector('.message-row');
+      const top = anchor?.getBoundingClientRect().top;
+      const { fragment, lastDay } = timelineItems(added);
+      if (lastDay && view.timeline.firstChild?.firstChild.dateTime === lastDay) {
+        view.timeline.firstChild.remove();
+      }
+      view.timeline.prepend(fragment);
+      pagingControls(view);
+      if (view.empty) {
+        if (archive.messages.length) view.empty.remove();
+        else if (!archive.cursor) view.empty.replaceChildren('Keine Nachrichten im Archiv.');
+      }
+      if (anchor) screen.scrollTop += anchor.getBoundingClientRect().top - top;
+      else if (added.length) screen.scrollTop = screen.scrollHeight;
+    } catch (error) {
+      if (current !== view) return;
+      if (error.status === 409) {
+        archives.clear();
+        screen.replaceChildren(notice('Der Archivstand hat sich geändert.', () => render(view.channel)));
+      } else if (older) pagingControls(view, true);
+      else screen.replaceChildren(notice('Nachrichten konnten nicht geladen werden.', () => loadPage(view)));
+    }
+  }
+
+  function navigate(channel) {
+    history.pushState({ channel }, '');
+    render(channel);
+  }
+
+  function render(channel = null) {
     const previous = current;
-    if (previous) scrollPositions.set(previous.key, screen.scrollTop);
+    if (previous) {
+      previous.controller.abort();
+      if (previous.channel && archives.has(previous.channel)) previous.archive.scroll = screen.scrollTop;
+      if (!previous.channel) channelScroll = screen.scrollTop;
+    }
 
-    const channel = demo.find(entry => entry.id === route?.channel);
-    const message = channel?.messages.find(entry => entry.id === route?.message);
-    const depth = message ? 2 : channel ? 1 : 0;
-    const key = [channel?.id, message?.id].join('/');
-    current = { key, channel, message, depth };
-
+    const archive = channel ? archives.get(channel) : null;
+    const view = current = { channel, archive, from: previous?.channel, controller: new AbortController() };
     back.hidden = title.hidden = !channel;
     brand.hidden = Boolean(channel);
-    title.textContent = message ? 'Empfangsdetails' : channel ? `# ${channel.name}` : '';
-    channelsTab.setAttribute('aria-current', depth === 0 ? 'page' : 'location');
-    screen.replaceChildren(message ? receptionDetail(channel, message) : channel ? chat(channel) : channelList());
-    screen.scrollTop = scrollPositions.get(key) ?? (depth === 1 ? screen.scrollHeight : 0);
+    title.textContent = channel && !channel.startsWith('#') ? `# ${channel}` : channel || '';
+    channelsTab.setAttribute('aria-current', channel ? 'location' : 'page');
 
-    if (previous) {
-      const trigger = depth < previous.depth && document.getElementById(
-        channel ? `message-${previous.message?.id}` : `channel-${previous.channel.id}`);
-      (trigger || (channel ? title : screen.querySelector('h1'))).focus({ preventScroll: true });
-    }
+    if (channel) {
+      if (archive) showArchive(view, false);
+      else {
+        view.archive = { messages: [], scroll: 0 };
+        loadPage(view);
+      }
+      if (previous) title.focus({ preventScroll: true });
+    } else if (channels) showChannels(view);
+    else loadChannels(view);
   }
 
   function applyTheme() {
@@ -194,8 +273,8 @@
   history.scrollRestoration = 'manual';
   back.addEventListener('click', () => history.back());
   channelsTab.addEventListener('click', () => {
-    if (current.depth) history.go(-current.depth);
+    if (current.channel) history.back();
   });
-  window.addEventListener('popstate', event => render(event.state));
-  render(history.state);
+  window.addEventListener('popstate', event => render(event.state?.channel));
+  render(history.state?.channel);
 })();
