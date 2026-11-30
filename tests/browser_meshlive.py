@@ -144,7 +144,8 @@ def main():
         asset_requests = [r for r in requests if r.startswith('/static/') and r.split('?')[0].endswith(('.css', '.js'))]
         expected_assets = {'/static/' + p.relative_to(ROOT / 'static').as_posix()
                            for p in (ROOT / 'static').rglob('*')
-                           if p.suffix in ('.css', '.js') and not p.is_relative_to(ROOT / 'static' / 'admin')}
+                           if p.suffix in ('.css', '.js')
+                           and p.relative_to(ROOT / 'static').parts[0] not in ('admin', 'mobile')}
         assert {r.split('?')[0] for r in asset_requests} == expected_assets, asset_requests
         assert all('?v=' in r for r in asset_requests), asset_requests
         current_text = text_regression(page)

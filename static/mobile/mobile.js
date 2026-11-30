@@ -1108,7 +1108,6 @@
     }
     const committed = frame.committed === true;
     if (!snapshot && committed && performance.now() < catchCommitUntil) {
-      catchCommitUntil = 0;
       epoch++;
       relevant = true;
     }

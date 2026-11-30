@@ -179,13 +179,29 @@ def exercise(browser, worker, archive):
     frame(0, saved=7, revision=1, snapshot=True)
     expect(badge).to_have_text('Live')
 
+    # The server's old channel markers have expired. Several writer batches
+    # can still arrive during snapshot catch-up, including unrelated rows.
+    sockets[-1].close()
+    expect(badge).to_have_text('Getrennt')
+    connect_number(4)
+    before = len(calls)
+    frame(0, saved=7, revision=1, snapshot=True)
+    wait_for_calls(before + 1)
+    frame(1, saved=8, revision=1)
+    wait_for_calls(before + 2)
+    delayed = reception(63, 'Mira: Fenster', hops='bcedbcbcee')
+    put(archive, [delayed])
+    frame(2, saved=9, revision=1)
+    wait_for_calls(before + 3)
+    expect(receipts).to_have_count(4)
+
     page.evaluate("""() => {
         Object.defineProperty(document, 'hidden', { configurable: true, value: true });
         document.dispatchEvent(new Event('visibilitychange'));
     }""")
     expect(badge).to_have_text('Pausiert')
     before = len(calls)
-    missed = reception(63, 'Mira: Im Hintergrund')
+    missed = reception(64, 'Mira: Im Hintergrund')
     put(archive, [missed])
     page.wait_for_timeout(1500)
     assert len(calls) == before
@@ -193,18 +209,19 @@ def exercise(browser, worker, archive):
         delete document.hidden;
         document.dispatchEvent(new Event('visibilitychange'));
     }""")
-    connect_number(4)
-    frame(0, saved=8, revision=1, snapshot=True)
+    connect_number(5)
+    frame(0, saved=10, revision=1, snapshot=True)
     expect(badge).to_have_text('Live')
     page.get_by_role('button', name='Zurück').tap()
     expect(rows.last).to_contain_text('Im Hintergrund')
+    expect(rows.filter(has_text='Fenster')).to_contain_text('4 Empfänge')
     page.get_by_role('button', name='Kanäle').tap()
     expect(channel.locator('time')).to_have_attribute(
         'datetime', missed['received_at'].replace('+00:00', '.000Z'))
     channel.tap()
-    newest = reception(64, 'Mira: Zur Kanalliste')
+    newest = reception(65, 'Mira: Zur Kanalliste')
     put(archive, [newest])
-    frame(1, saved=9, rows=[newest], revision=1)
+    frame(1, saved=11, rows=[newest], revision=1)
     expect(rows.last).to_contain_text('Zur Kanalliste')
     page.evaluate('''() => {
         const now = performance.now.bind(performance);
@@ -219,7 +236,7 @@ def exercise(browser, worker, archive):
     entry = page.get_by_role('button', name='Topologie und Empfangszeiten')
     entry.tap()
     events = page.locator('.topology-timeline button')
-    expect(events).to_have_count(3)
+    expect(events).to_have_count(4)
     events.last.tap()
     expect(events.last).to_have_attribute('aria-pressed', 'true')
     expect(page.locator('.topology-sequence:visible')).to_contain_text(
@@ -227,7 +244,7 @@ def exercise(browser, worker, archive):
     expect(page.locator('.topology-edge.highlighted')).to_have_count(6)
     with archive.connect() as db, db:
         db.execute('INSERT INTO repeater_admin(public_key,ignored) VALUES(?,1)', ('ee' * 32,))
-    frame(2, saved=9, revision=2)
+    frame(2, saved=11, revision=2)
     expect(events).to_have_count(2)
     expect(page.locator('.topology-station').filter(has_text='EE')).to_have_count(0)
     expect(page.get_by_role('button', name='Alle Pfade')).to_have_attribute('aria-pressed', 'true')

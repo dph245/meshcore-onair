@@ -1,5 +1,17 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 6
+
+Stand 30.11.2026. Technische Gesamtabnahme unter Feature-Freeze. Ein
+reproduzierter Reconnect-Fehler ist korrigiert. Weitere Archiv-Commits
+werden bis zum Ende des bestehenden Nachholfensters berücksichtigt.
+Die SQLite-Warnungen stammen aus Test-Fixtures. Die lokale Abnahme
+umfasst HTTP, beide WebSocket-Profile, temporäres Test-MQTT und Nginx
+mit TLS. Empfehlung zur kontrollierten Inbetriebnahme nach bestätigtem
+öffentlichem Kanalumfang, Zielproxy-Prüfung und Smartphone-Abnahme.
+Die kontrollierte Funkreferenz für 30 Sekunden steht aus.
+[Ergebnisse, Ressourcenmessung und Smartphone-Checkliste](docs/onair-mobile.md#sprint-6--technische-gesamtabnahme-und-deployment-vorbereitung).
+
 ## OnAir Mobile, Sprint 5b
 
 Stand 30.11.2026. Die Empfangsdetails öffnen eine logische SVG-Topologie

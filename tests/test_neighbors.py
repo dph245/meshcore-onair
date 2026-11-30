@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import json
 import random
@@ -77,7 +78,7 @@ class NeighborTests(unittest.TestCase):
                 self.assertEqual(json.loads(response.body)['items'], links)
                 self.assertEqual(response.media_type, 'application/json')
             # Rebuild from historical packets, then restart without recounting.
-            with sqlite3.connect(archive.path) as db:
+            with closing(sqlite3.connect(archive.path)) as db, db:
                 db.execute('DROP TABLE repeater_paths')
                 db.execute('PRAGMA user_version=8')
             for _ in range(2):
@@ -92,7 +93,7 @@ class NeighborTests(unittest.TestCase):
                 archive.accept(packet(raw))
             archive.close()
             a, b = 'aabb01' + '0' * 58, 'ccdd02' + '0' * 58
-            with sqlite3.connect(archive.path) as db:
+            with closing(sqlite3.connect(archive.path)) as db, db:
                 for key, name in [(a, 'A'), (b, 'B')]:
                     db.execute('INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type) VALUES(?,?,1,1,1,2)', (key, name))
             links = archive.neighbors()['items']
@@ -101,14 +102,14 @@ class NeighborTests(unittest.TestCase):
             self.assertEqual((known['forward_count'], known['reverse_count']), (2, 0))
             self.assertTrue(known['source']['resolved'])
             # A later collision must separate the shorter tokens again.
-            with sqlite3.connect(archive.path) as db:
+            with closing(sqlite3.connect(archive.path)) as db, db:
                 db.execute('INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type) VALUES(?,?,1,1,1,1)', ('aabb99' + '0' * 58, 'Companion'))
             links = archive.neighbors()['items']
             ambiguous = next(link for link in links if link['source']['id'] == 'aabb')
             self.assertTrue(ambiguous['source']['ambiguous'])
             self.assertFalse(ambiguous['source']['resolved'])
             self.assertEqual(ambiguous['count'], 1)
-            with sqlite3.connect(archive.path) as db:
+            with closing(sqlite3.connect(archive.path)) as db, db:
                 db.execute('UPDATE nodes SET node_type=1 WHERE public_key=?', (b,))
             self.assertFalse(any(link['target']['id'] == b for link in archive.neighbors()['items']))
 

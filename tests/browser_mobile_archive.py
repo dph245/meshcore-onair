@@ -52,6 +52,7 @@ def exercise(browser, worker, width, height, scheme):
             route.fulfill(status=code, headers=headers, body=body)
 
     page.route(URL + '/**', respond)
+    page.route('https://tile.openstreetmap.org/**', lambda route: route.fulfill(status=204))
     with page.expect_request('**/api/channels'):
         page.goto(URL + '/mobile')
     expect(page.get_by_text('Kanäle werden geladen …')).to_be_visible()
@@ -151,10 +152,29 @@ def exercise(browser, worker, width, height, scheme):
     expect(receipts).to_have_count(8)
     assert abs(screen.evaluate('s => s.scrollTop') - detail_scroll) <= 1
 
+    mapped_time = receipts.nth(2).locator('time').get_attribute('datetime')
+    map_entry = page.get_by_role('button', name='Ausbreitungskarte')
+    map_entry.tap()
+    paths = page.locator('.propagation-path')
+    expect(paths).to_have_count(5)
+    expect(paths.nth(2).locator('time')).to_have_attribute('datetime', mapped_time)
+    expect(page.get_by_text('Karte unvollständig · Empfangssuche begrenzt')).to_be_visible()
+    expect(page.locator('.propagation-map .leaflet-overlay-pane svg path')).to_have_count(1)
+    page.locator('.leaflet-control-zoom-in').tap()
+    paths.nth(2).tap()
+    expect(paths.nth(2)).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.propagation-edge.highlighted')).to_have_count(1)
+    page.get_by_role('button', name='Alle Pfade').tap()
+    expect(paths.nth(2)).to_have_attribute('aria-pressed', 'false')
+    page.get_by_role('button', name='Zurück').tap()
+    expect(map_entry).to_be_focused()
+    expect(receipts).to_have_count(8)
+
     topology = page.get_by_role('button', name='Topologie und Empfangszeiten')
     topology.tap()
     events = page.locator('.topology-timeline button')
     expect(events).to_have_count(5)
+    expect(events.nth(2).locator('time')).to_have_attribute('datetime', mapped_time)
     expect(page.get_by_text('Unvollständig · Empfangssuche begrenzt')).to_be_visible()
     expect(events.first.locator('time')).to_have_text('+0 s')
     expect(events.nth(1).locator('time')).to_have_text('+1,125 s')
@@ -179,6 +199,7 @@ def exercise(browser, worker, width, height, scheme):
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/mobile.css',
+                    '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
                     '/api/archive/messages/55/propagation'}
     assert not errors, errors
@@ -193,6 +214,9 @@ if __name__ == '__main__':
             db.executemany('''INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type)
                 VALUES(?,?,0,0,0,2)''', [
                 ('bc12' + '00' * 30, 'Nord-Repeater'), ('bc34' + '00' * 30, 'Süd-Repeater'),
+            ])
+            db.executemany('INSERT INTO repeater_admin(public_key,latitude,longitude) VALUES(?,?,?)', [
+                ('bc12' + '00' * 30, 52, 13), ('2b' * 32, 53, 14),
             ])
         text = 'Mira: <b>Unveränderter Text</b>'
         observer = '1a' * 32

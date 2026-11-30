@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -57,7 +58,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(rx['west-id']['best_snr'], 11.5)
         self.assertEqual(rx['east-id']['last_seen'], datetime.fromisoformat(packets[3].received_at).timestamp())
         self.assertEqual(len(archive.search()['items']), 5)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute('SELECT origin_id,origin FROM packets ORDER BY id').fetchall(),
                              [(p.origin_id, p.origin) for p in packets])
         import onair_web as web
@@ -71,7 +72,7 @@ class ObserverTests(unittest.TestCase):
         legacy = packet().to_dict()
         legacy.pop('origin_id')
         legacy.pop('origin')
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('UPDATE packets SET packet_json=?', (json.dumps(legacy),))
             db.execute('DROP INDEX packets_origin_id')
             db.execute('ALTER TABLE packets DROP COLUMN origin_id')

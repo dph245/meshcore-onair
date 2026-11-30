@@ -145,6 +145,7 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | 4 · Live | Abgeschlossen. Kanalliste, Verlauf und Empfangsdetails aktualisieren sich aus dem Archiv. Reconnect, verspätete Commits, Policy-Wechsel, Wiederholungen und Scrollposition sind geprüft. |
 | 5a · Ausbreitungskarte | Abgeschlossen. Empfangspfade einer Nachricht geografisch darstellen, einzeln hervorheben und fehlende Abschnitte kennzeichnen. |
 | 5b · Topologie und Empfangszeiten | Abgeschlossen. Beobachtete Hop-Folgen logisch darstellen und Empfangspfade in der chronologischen Liste auswählen. |
+| 6 · Technische Gesamtabnahme | Lokale Abnahme und Deployment-Vorbereitung abgeschlossen. Die Freigabeschritte für Smartphone, öffentliche Kanäle und Zielproxy stehen unten. |
 
 ### Designabnahme Sprint 2a
 
@@ -419,7 +420,8 @@ auch nach einem Reconnect verfügbar. Ein Archiv-Commit kann in dieser
 Zeit einen ausstehenden Abruf wecken. Nach einem Snapshot oder Verlust
 in der Live-Queue gilt zusätzlich ein Nachholfenster von 6,5 Sekunden.
 Der Commit-Hinweis meldet einen Fortschritt des Writers und enthält
-keine Paketanzahl oder Kanalzuordnung. Die betroffenen Inhalte stammen
+keine Paketanzahl oder Kanalzuordnung. Das Nachholfenster bleibt für
+weitere Commit-Hinweise bis zum Ablauf offen. Die betroffenen Inhalte stammen
 aus den öffentlichen Archiv-APIs. Bei einem Policy-Wechsel ersetzt ein
 Snapshot die wartenden Frames und verwirft bisherige Kanalmarker.
 Bei Rückstau ersetzt ein kompakter Snapshot die wartenden Frames.
@@ -563,6 +565,145 @@ Live bestanden. Geprüft wurden gemeinsame Teilstrecken, Schleifen und
 Selbstschleifen, getrennte mehrdeutige Präfixe, fehlende Pfade, unvollständige
 Ergebnisse, Antippen, Wischen, Browser-Historie und Policy-Wechsel bei
 ausgewähltem Pfad.
+
+## Sprint 6 · Technische Gesamtabnahme und Deployment-Vorbereitung
+
+Stand 30.11.2026. Die Abnahme verbindet die Mobile-Regressionsfälle aus
+Sprints 2b bis 5b mit isoliertem HTTPS-, MQTT- und WebSocket-Betrieb.
+Die neue Messung nutzt ein temporäres Schema-19-Archiv mit synthetischen
+Empfängen. Die früheren Messungen am realen Archiv bleiben die Grundlage
+für Laufzeiten und Antwortgrößen bei historischen Abfragen.
+
+| Prüfpfad | Ergebnis |
+| --- | --- |
+| Kanalliste → Verlauf → Empfangsdetails → Karte/Topologie → zurück | Chromium prüfte dieselbe Nachricht bei 360, 393 und 430 CSS-Pixeln, in beiden Farbschemata, mit Paging, Pfadauswahl, Leaflet-Zoom und Browser-Historie. Die Kachelanfragen erhielten lokale Testantworten. Karte und Topologie verwenden den Archivstand der Empfangsdetails beim Öffnen. |
+| Korrelation und Zähler | Die Archivtests prüfen vollständige Payload und Version, die inklusive 30-Sekunden-Grenze, stabile Anker über Seitengrenzen, abweichende Hashes, eindeutige Pfadfolgen, chronologische Belege und Untergrenzen bei begrenzter Evidenz. Der Live-Test bestätigt einen zusätzlichen Empfang am selben Anker und eine einzelne Nachrichtenzeile. Historische Seiten behalten ihre Archiv-Obergrenze. |
+| Live, Reconnect und verspätete Commits | Chromium prüfte Sequenzlücke, Reconnect, Hintergrundpause und verspätete Commits. Ein neuer Fall reproduzierte den Verlust des zweiten Commit-Hinweises innerhalb des Nachholfensters bei bereits abgelaufenen Kanalmarkern. Der Browser berücksichtigt jetzt alle Hinweise im bestehenden Fenster von 6,5 Sekunden. Der Test prüft nach dem zweiten Commit den zusätzlichen Empfang und den aktualisierten Zähler. |
+| Öffentliche Kanäle und Repeater-Regeln | Die Kanalliste liefert die konfigurierten Namen. Ein unbekannter Kanal wird bei Aktivität, Verlauf, Detail und beiden Projektionen abgewiesen. Die öffentliche Leseregel filtert ignorierte Observer und betroffene Pfadpräfixe vor Ankerbildung und Zählung sowie beim Live-Signal. Kartenpositionen prüfen zusätzlich datierte Overrides und die gemeinsame Sichtbarkeitsregel. |
+| Policy-Revision und Datenschutz | Die Archiv-Cursor binden Kanal, Gruppe bzw. Seitengrenze, Archivstand und historische Policy. Ein Wechsel invalidiert alte Cursor, einschließlich Live-Cursor. Die Erneuerung eines Detail-Cursors prüft den Anker erneut. Der Browser verwirft bei geänderter historischer oder aktueller Ansichtsrevision den Anzeigenzustand und laufende Abrufe. Archivantworten verwenden `no-store`. Das Signalprofil enthält Kanalmarker und Status, die archivierten Inhalte kommen über HTTP. |
+
+310 Python-Tests, 18 Deno-Skripte und alle 21 Chromium-Skripte
+bestanden. Python und Chromium liefen außerhalb der Sandbox. Der
+dichte Desktop-Kartentest bestand mit verlängertem Zeitlimit. Die
+Desktop-MeshLive-Fixture prüft beim Laden des Desktop-Einstiegs nur
+dessen Ressourcen. Das unabhängige Laden der Mobile-Ressourcen prüft
+der mobile Archivtest.
+
+### SQLite-Verbindungen
+
+Python 3.13 meldete im ursprünglichen Gesamtlauf 14 ungeschlossene
+SQLite-Verbindungen. Die Allokationsspuren führten zu 13 Aufrufstellen in
+Test-Fixtures. Der SQLite-Kontextmanager beendet die Transaktion, die
+Verbindung blieb bis zur Freigabe durch Python offen. Die neun betroffenen
+Stellen in versionierten Neighbor-, Noise- und Observer-Tests schließen
+die Verbindung jetzt explizit. Vier Warnungen stammen aus den lokal
+vorhandenen, von Git ignorierten Dateien `tests/test_archive.py` und
+`tests/test_repeaters.py`. Eine separate Zählung im mobilen Lesepfad
+ergab 240 Öffnungen und 240 explizite Schließungen. Sie deckte jeweils
+parallele Anfragen für Aktivität, Verlauf, Details, Karte und Topologie
+sowie Live-Abfragen und einen ungültigen Cursor ab.
+
+### Ressourcen bei gleichzeitiger Nutzung
+
+Ein lokaler Durchlauf mit vier Desktop-WebSockets (`delta`) und drei
+nachfolgende Mischlastläufe mit zusätzlich vier Mobile-WebSockets
+(`signal`). Je Lauf gingen 120 synthetische RX über MQTT ein. Pro
+Mischlastlauf kamen 15 Gruppen von jeweils vier parallelen Abrufen
+des Nachrichtenverlaufs über HTTPS hinzu. Die Werte erfassen den
+OnAir-Prozess sowie unkomprimiertes WebSocket-JSON je Client ab
+Snapshot.
+
+| Messgröße | 4 Desktop | 4 Desktop + 4 Mobile |
+| --- | ---: | ---: |
+| Messdauer | 11,17 s | 13,12–13,20 s |
+| Prozess-CPU-Zeit | 0,17 s | 3,60–3,71 s |
+| Prozess-RSS am Laufende | 77.952 KiB | 82.124–84.716 KiB |
+| WebSocket-JSON je Desktop | 151.540 B | 408.431–687.812 B |
+| WebSocket-JSON je Mobile | — | 11.435–11.617 B |
+| p95 je Vierergruppe von HTTPS-Archivabrufen | — | 139–152 ms |
+
+Nach dem Desktoplauf waren 21 Deskriptoren offen. Nach jeder
+Mischlastphase waren es bei geschlossenen Clients 25, jeweils dieselben
+vier zusätzlichen Deskriptoren für die SQLite-Hauptdatei. Das Plateau
+und die ausgeglichenen Öffnungs- und Schließzählungen passen zur
+Wiederverwendung von Datenbank-Deskriptoren im Unix-VFS von SQLite.
+Die Datenmenge im Live-Puffer wuchs zwischen den Läufen und vergrößerte
+die Desktop-Snapshots. Die Messung deckt kurze Lastphasen mit kleinem
+Testarchiv ab. Für den Aufwand historischer Abfragen und die Wirkung
+großer Statusframes gelten die separaten Messungen der früheren Sprints.
+[SQLite-Quellcode zum Unix-VFS](https://sqlite.org/src/doc/trunk/src/os_unix.c).
+
+### Deployment-Abnahme
+
+`docker compose config --quiet` und der Build des aktuellen Dockerfiles
+bestanden. Die lokale Prüfung verwendet Container mit gemeinsamem
+isoliertem Loopback, ein temporäres Datenverzeichnis, Test-MQTT und die
+öffentliche Nginx-Konfiguration aus der Betriebsdokumentation mit einem
+lokalen TLS-Zertifikat. Das Image läuft als UID 10001 mit SQLite 3.54.1.
+`nginx -t` bestand mit Nginx 1.26.3. Der Test prüfte beide
+WebSocket-Profile über WSS, 66 Sekunden Leerlauf am Proxy, Reconnect
+mit abgelaufenem Kanalmarker und Archivnachlauf. Ein MQTT-Testempfang
+war zuerst im Signal und nach dem Commit im Archiv sichtbar. Der
+Container meldete `healthy`.
+[Vorlage für den Reverse Proxy](repeater-admin.md#sprint-5--technische-abnahme-und-betriebsübergabe).
+
+Für die getrennt freizugebende Inbetriebnahme gelten drei Abnahmepunkte.
+
+1. Den Kanalumfang der tatsächlich eingebundenen `channels.json`
+   freigeben. Alle so konfigurierten Kanäle werden öffentlich angeboten,
+   einschließlich ihrer entschlüsselten Archivtexte. Die Kanalliste
+   ist eine öffentliche Datenansicht. Empfangsdetails enthalten die
+   archivierten öffentlichen Observer-Bezeichnungen und -IDs. Die Karte
+   lädt Hintergrundkacheln über OpenStreetMap. Dabei erhält der
+   Kacheldienst die angeforderten Kachelkoordinaten und die Client-IP.
+2. Die Konfiguration des öffentlichen Ziel-VHosts mit `nginx -t` prüfen.
+   Nach dem freigegebenen Wechsel über den vorgesehenen Hostnamen
+   `/mobile`, den HTTP-Archivabruf und beide WebSocket-Profile kontrollieren.
+   Die Proxy-Konfiguration muss den Querystring und das Upgrade
+   weitergeben. Ein neuer Testempfang muss im Archiv ankommen.
+   [Nginx WebSocket Proxying](https://nginx.org/en/docs/http/websocket.html).
+3. Die folgende Kurzanleitung auf einem physischen Smartphone ausführen.
+
+### Kurze Smartphone-Abnahme
+
+1. `/mobile` im vorgesehenen Browser öffnen. Freigegebene Kanäle,
+   Aktivitätszeit und Status prüfen. Einen aktiven Kanal öffnen,
+   nach oben scrollen und ältere Nachrichten nachladen. Der sichtbare
+   Ausschnitt bleibt erhalten.
+2. Eine Nachricht mit mehreren Empfängen öffnen. Zähler und Zeitfolge mit
+   dem Verlauf abgleichen. In Karte und Topologie denselben Empfang
+   auswählen. Die Hervorhebung muss dem gewählten Empfang folgen. Karte
+   verschieben und mit zwei Fingern zoomen. Zurück muss zum bisherigen
+   Ausschnitt der Empfangsdetails führen.
+3. Einen erwarteten Testempfang bei offenem Verlauf oder offenen Details
+   beobachten. Danach das Smartphone länger als 60 Sekunden offline
+   lassen, während eine weitere Testnachricht archiviert wird.
+   Nach Wiederverbindung müssen Status und Archiv wieder aktuell sein.
+4. Die öffentliche Ansicht mit einer freigegebenen Testregel für einen
+   Observer oder Hop prüfen. Betroffene Empfänge dürfen in Verlauf,
+   Details, Karte und Topologie nicht erscheinen. Browser, OS und die
+   beobachteten Anker bzw. Empfangszeiten für die Freigabe notieren.
+
+### Verbleibende Risiken und Freigabe
+
+Die kontrollierte Funkreferenz für 30 Sekunden steht aus. Identische
+Aussendungen im selben Fenster können zu einer Gruppe verschmelzen,
+verspätete Feeds können dieselbe Aussendung auf mehrere Gruppen verteilen.
+Die Zähler beschreiben öffentliche Archivempfänge und Pfadfolgen.
+Begrenzte Abfragen können Untergrenzen liefern. Die Kanalaktivität
+prüft die jüngsten 64 Kanalzeilen. Die öffentliche Freigabe eines
+Kanalnamens umfasst auch Archivtexte, die früher unter diesem Namen
+dekodiert wurden.
+Nach Ende des Nachholfensters bleiben ein neues öffentliches Signal,
+eine Wiederverbindung oder erneutes Öffnen mögliche Anlässe für den
+erneuten Abruf. Offene Karte und Topologie zeigen ihren Abrufstand.
+Ein offline angezeigter Stand kann eine Policy-Änderung erst nach
+Wiederverbindung übernehmen.
+[Versuchsplan für die Funkreferenz](#kontrollierte-funkreferenz).
+
+Empfehlung ist die technische Freigabe zur kontrollierten Inbetriebnahme,
+sobald öffentlicher Kanalumfang, Zielproxy und Smartphone-Abnahme
+bestätigt sind. Das Korrelationsfenster bleibt als Annahme dokumentiert.
 
 ## Prüfung in Sprint 0
 

@@ -47,7 +47,7 @@ class NoiseObserverTests(unittest.TestCase):
             archive.accept_noise(reading)
             archive.close()
             # Exercise an actual schema-7 upgrade with an existing measurement.
-            with sqlite3.connect(path) as db:
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute('ALTER TABLE noise_samples DROP COLUMN status_at')
                 db.execute('PRAGMA user_version=7')
             archive = Archive(path)
@@ -131,7 +131,7 @@ class NoiseObserverTests(unittest.TestCase):
             old = {'received_at': '2026-09-01T00:00:00+00:00', 'noise_floor': -111}
             archive.accept_noise(old)
             archive.close()
-            with sqlite3.connect(path) as db:
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute('DROP INDEX noise_origin_id')
                 db.execute('ALTER TABLE noise_samples DROP COLUMN origin_id')
                 db.execute('ALTER TABLE noise_samples DROP COLUMN origin')
@@ -152,5 +152,5 @@ class NoiseObserverTests(unittest.TestCase):
                 self.assertEqual(len(restored), 3)
                 self.assertEqual({s.get('origin_id'): s['noise_floor'] for s in restored},
                                  {None: -111, 'east': -108, 'west': -120})
-                with sqlite3.connect(path) as db:
+                with contextlib.closing(sqlite3.connect(path)) as db, db:
                     self.assertEqual(db.execute('SELECT COUNT(*) FROM noise_samples').fetchone()[0], 5)
