@@ -114,7 +114,7 @@ ergänzen diese Abnahme.
   internen Identitäten in mobile Antworten übernehmen. Standorte, Empfänger
   und Pfade lassen sich auch aus mehreren sichtbaren Belegen ableiten.
 
-## Empfangspfade und spätere Karte
+## Empfangspfade und öffentliche Kartenregeln
 
 Die [zentrale öffentliche Leseregel](repeater-admin.md#sprint-2--öffentliche-lesepfade)
 gilt vor Auswahl, Gruppierung und Zählung. Ignore erfasst auch Observer sowie
@@ -123,11 +123,11 @@ sichtbare Empfangsbelege nur unter bekannten Repeater-Identitäten auflösen,
 mit der übertragenen Präfixbreite und der vollständigen Kandidatenmenge.
 Mehrdeutige und unbekannte Hops bleiben als solche markiert. Die
 [gemeinsame Kartenregel](map-visibility.md) und `RepeaterPolicy.position_at()`
-gelten auch für die spätere Geometrie, einschließlich datierter
+gelten auch für die geografische Darstellung, einschließlich datierter
 Standortüberschreibungen und historischer ADVERT-Belege. Bei fehlender oder
-mehrdeutiger Position bleiben Kartenabschnitte offen. Die Topologie zeigt
-beobachtete Pfadfolgen. RSSI und SNR gehören zum jeweiligen Observer-Empfang
-und liefern keine Messwerte für die vorherigen Zwischenstrecken.
+mehrdeutiger Position bleiben Kartenabschnitte offen. RSSI und SNR gehören
+zum jeweiligen Observer-Empfang und liefern keine Messwerte für die
+vorherigen Zwischenstrecken.
 
 ## Offene Fragen und Sprintplan
 
@@ -143,7 +143,7 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | 2b · Mobiles Archiv | Abgeschlossen. `/mobile` liest echte Archivnachrichten mit gruppenstabilem Paging. |
 | 3 · Empfangsdetails | Abgeschlossen. Antippbare Nachrichten öffnen die paginierten öffentlichen Empfangsbelege. |
 | 4 · Live | Abgeschlossen. Kanalliste, Verlauf und Empfangsdetails aktualisieren sich aus dem Archiv. Reconnect, verspätete Commits, Policy-Wechsel, Wiederholungen und Scrollposition sind geprüft. |
-| 5 · Karte und Topologie | Beobachtete Pfade mit zeitbezogenen, freigegebenen Positionen darstellen. Mehrdeutige Hops, datierte Overrides und fehlende Abschnitte im Browser prüfen. |
+| 5a · Ausbreitungskarte | Abgeschlossen. Empfangspfade einer Nachricht geografisch darstellen, einzeln hervorheben und fehlende Abschnitte kennzeichnen. |
 
 ### Designabnahme Sprint 2a
 
@@ -453,6 +453,65 @@ ebenfalls fünf zusätzliche Archivabrufe.
 verspätete Archiv-Commits, Reconnect und Policy-Invalidierung. Die
 Chromium-Prüfungen für Mobile Live, mobile Archivansichten und Desktop
 Live bestanden.
+
+## Sprint 5a · Ausbreitungskarte
+
+„Ausbreitungskarte“ öffnet aus den Empfangsdetails eine eigene Ansicht.
+Leaflet lädt beim ersten Aufruf mit kartierbaren Standorten und richtet
+die Karte auf diese Standorte aus. Kreise stehen für Repeater, Quadrate
+für Observer. Die Karte bleibt beim Scrollen der Pfadliste sichtbar.
+Ein Tipp hebt den Empfangspfad hervor. „Alle Pfade“ setzt die Auswahl
+zurück. Zurück führt zu den Empfangsdetails mit ihrem bisherigen
+Scrollstand. Beide Farbschemata unterstützen Kartenverschiebung und
+Zwei-Finger-Zoom.
+
+`GET /api/archive/messages/{id}/propagation?channel=…&cursor=…` verwendet
+den Gruppenanker, Archivstand und die öffentliche Policy der Empfangsdetails.
+Ein Policy-Wechsel verwirft die geöffnete Geometrie und lädt die Ansicht neu.
+Die Antwort enthält deduplizierte Standortreferenzen und geordnete Referenzen
+je Empfang. Die Suche ist auf 128 öffentliche Empfänge und 2.000 Kandidaten
+begrenzt. Eine erreichte Grenze erscheint als „Karte unvollständig“.
+
+Die Standorte gelten zur OnAir-Empfangszeit. Datierte Overrides gelten ab
+ihrem Beginn einschließlich. Ohne Override gelten die belegten historischen
+ADVERT-Positionen. Für Observer muss die vollständige ID vorliegen.
+Gemeinsame geografische Teilstrecken erscheinen einmal. Gezeichnet werden
+nur benachbarte, kartierbare Stationen. Unbekannte, mehrdeutige und
+positionslose Hops bleiben als Lücken sichtbar. Bei Direktempfang kann der
+Observer erscheinen, der Senderstandort fehlt. RSSI und SNR stehen nur beim
+kartierbaren letzten Hop zum Observer, soweit der Empfang diese Werte enthält.
+
+### Messung und Abnahme
+
+Lesestichprobe bis Archiv-ID 2.773.486. Aus bis zu drei Listenseiten je
+konfiguriertem Kanal wurden 48 Gruppen mit mehreren Pfadfolgen gewählt,
+davon 24 mit besonders vielen Empfängen. Die Zeiten enthalten die
+Archivabfrage, historische Standortauflösung und JSON-Serialisierung.
+
+| Messgröße | Anzahl | Median / p95 / Maximum |
+| --- | ---: | ---: |
+| Leerer Standortcache | 48 | 70,03 / 96,74 / 128,54 ms |
+| Gemeinsamer Standortcache | 96 | 6,79 / 29,43 / 126,02 ms |
+| UTF-8-JSON ohne Header und Kompression | 144 | 5.174 / 6.844 / 7.953 B |
+
+Am Archivbeleg 2.017.162 mit 12 Empfängen wurde ein datierter Override
+vor und ab Gültigkeitsbeginn geprüft. Eine temporäre Ignore-Regel
+entfernte acht betroffene Empfänge. Die Regeln lagen in SQLite-TEMP-Tabellen
+über dem schreibgeschützt geöffneten Archiv. Unbekannte und mehrdeutige
+Hops kamen in den archivierten Pfaden selbst vor.
+
+Chromium prüfte drei archivierte Nachrichten mit 12–37 Empfängen,
+11–42 Markern und 13–52 eindeutigen Teilstrecken. Die sechs
+Smartphone-Screenshots decken 360 × 780, 393 × 852 und 430 × 932
+CSS-Pixel in beiden Farbschemata ab. Zwischen Antippen und den ersten zwei
+Frames nach dem Kartenaufbau meldete Chromium 3,33–20,40 ms Layout,
+1,91–3,80 ms Stilberechnung und 11,16–16,19 ms JavaScript. Die Werte
+messen Main-Thread-Zeit. Kachelübertragung und physische Mobilgeräte
+sind darin nicht enthalten.
+
+309 Python-Tests, die Chromium-Prüfungen für Mobile-Archiv und Mobile
+Live sowie Kartenprüfung mit Hervorheben, Zoom und Zurück/Vorwärts
+bestanden.
 
 ## Prüfung in Sprint 0
 

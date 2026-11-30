@@ -26,6 +26,7 @@
   let channels;
   let channelScroll = 0;
   let savedDetail;
+  let leafletAssets;
   let theme;
   let epoch = 0;
   let activityEpoch = -1;
@@ -258,8 +259,8 @@
         archive.scroll = view.restore?.timeline ?? 0;
         showArchive(view, view.restore?.timeline == null || view.restore.tail);
         if (view.message) {
-          if (startDetail(view)) return;
-          if (view.restore?.token && startDetail(view, view.restore.token, true)) return;
+          if (startMessage(view)) return;
+          if (view.restore?.token && startMessage(view, view.restore.token, true)) return;
           missingDetail(view);
         }
         view.restore = null;
@@ -366,6 +367,11 @@
     view.receptions = node('ul', 'reception-list');
     view.paging = node('div', 'archive-paging');
     view.section = node('section', 'details', reference, view.summary,
+      action('Ausbreitungskarte', () => {
+        const { channel, message } = current;
+        history.pushState({ channel, message, propagation: true }, '');
+        render(channel, message, null, true);
+      }, 'propagation-entry'),
       node('div', 'reception-intro', node('h2', 'reception-title', 'Observer-Empfänge'),
         node('p', '', 'RSSI und SNR gelten für die zuletzt empfangene Funkstrecke.')),
       view.receptions, view.paging);
@@ -420,6 +426,7 @@
         detailPaging(view);
         screen.replaceChildren(section);
         screen.scrollTop = scroll;
+        if (view.returnFromMap) section.querySelector('.propagation-entry').focus({ preventScroll: true });
         return;
       }
       if (!more) {
@@ -437,6 +444,7 @@
       detailPaging(view);
       restore();
       if (!more && view.restore?.detail != null) screen.scrollTop = view.restore.detail;
+      if (!more && view.returnFromMap) view.section.querySelector('.propagation-entry').focus({ preventScroll: true });
       view.restore = null;
     } catch (error) {
       if (view !== current || detail !== view.detail) return;
@@ -466,9 +474,162 @@
     return true;
   }
 
+  function startMessage(view, token = view.archive.byId.get(view.message)?.detail_cursor, renew = false) {
+    if (!view.propagation) return startDetail(view, token, renew);
+    if (!token) return false;
+    showPropagation(view, token, renew);
+    return true;
+  }
+
+  function loadLeaflet() {
+    if (leafletAssets) return leafletAssets;
+    const template = document.querySelector('#leaflet-assets').content;
+    const style = template.querySelector('link').cloneNode();
+    const script = document.createElement('script');
+    script.src = template.querySelector('script').src;
+    leafletAssets = Promise.all([style, script].map(asset => new Promise((resolve, reject) => {
+      asset.onload = resolve;
+      asset.onerror = reject;
+      document.head.append(asset);
+    }))).catch(error => {
+      style.remove();
+      script.remove();
+      leafletAssets = null;
+      throw error;
+    });
+    return leafletAssets;
+  }
+
+  function propagationGaps(path) {
+    const references = [...(path.hops ?? []), path.observer];
+    const missing = references.filter(ref => typeof ref === 'string');
+    const counts = [
+      [missing.filter(ref => ref === 'unknown').length, 'unbekannt'],
+      [missing.filter(ref => ref === 'ambiguous' || ref === 'collision').length, 'mehrdeutig'],
+      [missing.filter(ref => ref !== 'unknown' && ref !== 'ambiguous' && ref !== 'collision').length, 'ohne Standort'],
+    ];
+    return [path.hops === null ? 'Pfad fehlt' : path.hops.length === 0 ? 'Senderstandort fehlt' : '',
+      ...counts.filter(([count]) => count).map(([count, label]) => `${count} ${label}`)].filter(Boolean).join(' · ');
+  }
+
+  function drawPropagation(view, result) {
+    const { points, paths, limited } = result;
+    const mapElement = node('div', 'propagation-map');
+    mapElement.setAttribute('aria-label', 'Karte der beobachteten Empfangspfade');
+    const legend = node('div', 'propagation-legend',
+      node('span', 'propagation-key repeater', 'Repeater'),
+      node('span', 'propagation-key observer', 'Observer'));
+    const warning = limited || paths.some(path => propagationGaps(path));
+    const intro = node('div', 'propagation-intro', legend,
+      node('p', '', warning ? 'Karte unvollständig' + (limited ? ' · Empfangssuche begrenzt' : '') : 'Beobachtete Empfangspfade'));
+    const list = node('ul', 'propagation-paths');
+    list.setAttribute('aria-label', 'Empfangspfade');
+    const all = action('Alle Pfade', () => select(null), 'propagation-all');
+    intro.append(all);
+    const controls = node('section', 'propagation-controls', intro, list);
+    const section = node('section', 'propagation', mapElement, controls);
+    screen.replaceChildren(section);
+    screen.scrollTop = 0;
+
+    const edges = new Map();
+    const markers = [];
+    const pointSets = new Map();
+    let map;
+    if (points.length) {
+      map = view.map = L.map(mapElement, { zoomAnimation: false, fadeAnimation: false });
+      map.attributionControl.setPrefix(false);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      }).addTo(map);
+      const coordinates = points.map(point => [point.lat, point.lon]);
+      const positionKeys = coordinates.map(point => point.join(','));
+      for (const path of paths) {
+        const chain = [...(path.hops ?? []), path.observer];
+        pointSets.set(path.id, new Set(chain.filter(ref => Number.isInteger(ref))));
+        for (let index = 1; index < chain.length; index++) {
+          const [a, b] = [chain[index - 1], chain[index]];
+          if (!Number.isInteger(a) || !Number.isInteger(b) || positionKeys[a] === positionKeys[b]) continue;
+          const key = [positionKeys[a], positionKeys[b]].sort().join('|');
+          if (!edges.has(key)) edges.set(key, {
+            layer: L.polyline([coordinates[a], coordinates[b]], { className: 'propagation-edge', interactive: false }),
+            paths: new Set(),
+          });
+          edges.get(key).paths.add(path.id);
+        }
+      }
+      for (const { layer } of edges.values()) layer.addTo(map);
+      for (const [index, point] of points.entries()) {
+        const label = `${point.name} · ${point.kind === 'observer' ? 'Observer' : 'Repeater'}${point.approximate ? ' · ungefähr' : ''}`;
+        const icon = L.divIcon({ className: `propagation-pin ${point.kind}${point.approximate ? ' approximate' : ''}`,
+          iconSize: [30, 30] });
+        const marker = L.marker(coordinates[index], { icon, alt: label, title: label,
+          zIndexOffset: point.kind === 'observer' ? 1000 : 0 }).addTo(map);
+        marker.bindPopup(node('span', '', label));
+        markers.push(marker);
+      }
+      map.fitBounds(coordinates, { padding: [50, 50], maxZoom: 13, animate: false });
+    } else mapElement.append(status('Für diese Empfangspfade sind keine Standorte belegt.'));
+
+    const buttons = new Map();
+    let selected = null;
+    function select(id) {
+      selected = id;
+      all.setAttribute('aria-pressed', id === null);
+      for (const [pathId, button] of buttons) button.setAttribute('aria-pressed', id === pathId);
+      for (const { layer, paths } of edges.values()) {
+        const active = paths.has(id);
+        layer.getElement().classList.toggle('dimmed', id !== null && !active);
+        layer.getElement().classList.toggle('highlighted', active);
+        if (active) layer.bringToFront();
+      }
+      markers.forEach((marker, index) => marker.setOpacity(id === null || pointSets.get(id).has(index) ? 1 : 0.25));
+      map?.closePopup();
+    }
+
+    for (const path of paths) {
+      const observer = path.observer_name ?? points[path.observer]?.name;
+      const timestamp = new Date(path.received_at * 1000);
+      const time = node('time', '', receptionFormat.format(timestamp));
+      time.dateTime = timestamp.toISOString();
+      const button = action('', () => select(selected === path.id ? null : path.id), 'propagation-path');
+      const hops = path.hops === null ? 'Pfad unbekannt' : path.hops.length === 0 ? 'Direktempfang'
+        : `${path.hops.length} ${path.hops.length === 1 ? 'Hop' : 'Hops'}`;
+      const readings = path.signal?.flatMap((value, index) => value == null ? []
+        : [`${index ? 'SNR' : 'RSSI'} ${numberFormat.format(value)} ${index ? 'dB' : 'dBm'}`]);
+      button.append(node('span', 'propagation-path-heading', node('strong', '', observer), time),
+        node('span', '', [hops, propagationGaps(path)].filter(Boolean).join(' · ')));
+      if (readings?.length) button.append(node('span', 'propagation-reading',
+        `Letzter Hop → Observer · ${readings.join(' · ')}`));
+      buttons.set(path.id, button);
+      list.append(node('li', '', button));
+    }
+    select(null);
+  }
+
+  async function showPropagation(view, token, renew) {
+    view.mapToken = token;
+    screen.replaceChildren(status('Ausbreitungskarte wird geladen …'));
+    try {
+      const params = new URLSearchParams({ channel: view.channel, cursor: token });
+      if (renew) params.set('renew', 'true');
+      const result = await request(`/api/archive/messages/${view.message}/propagation?${params}`, view);
+      if (result.points.length) await loadLeaflet();
+      if (view === current) drawPropagation(view, result);
+    } catch (error) {
+      if (view !== current) return;
+      view.map?.remove();
+      view.map = null;
+      if (error.status === 409) {
+        if (view.restore) missingDetail(view);
+        else invalidate();
+      } else screen.replaceChildren(notice('Ausbreitungskarte konnte nicht geladen werden.',
+        () => showPropagation(view, token, renew)));
+    }
+  }
+
   function missingDetail(view) {
     screen.replaceChildren(notice('Bitte die Nachricht erneut aus dem Archiv öffnen.',
-      () => history.back(), 'Zu den Nachrichten'));
+      () => history.back(), view.propagation ? 'Zu den Empfangsdetails' : 'Zu den Nachrichten'));
     view.timeline = view.section = null;
   }
 
@@ -478,10 +639,12 @@
     render(channel, message);
   }
 
-  function render(channel = null, message = null, restore = null) {
+  function render(channel = null, message = null, restore = null, propagation = false) {
     const previous = current;
+    const mapToken = propagation && previous?.detail?.liveCursor;
     if (previous) {
       previous.controller.abort();
+      previous.map?.remove();
       if (!restore && previous.message && previous.section) {
         previous.scroll = screen.scrollTop;
         savedDetail = previous;
@@ -493,7 +656,8 @@
     }
 
     const archive = channel ? archives.get(channel) : null;
-    const view = current = { channel, message, archive, restore, from: previous?.channel,
+    const view = current = { channel, message, archive, restore, propagation, from: previous?.channel,
+      returnFromMap: previous?.propagation,
       controller: new AbortController() };
     view.syncOnEntry = channel ? archive && hasUnseen(channel, archive.latest)
       : channels?.some(name => hasUnseen(name, activity.get(name)));
@@ -501,14 +665,16 @@
     newMessages.hidden = true;
     back.hidden = title.hidden = !channel;
     brand.hidden = Boolean(channel);
-    title.textContent = message ? 'Empfangsdetails' : channel && !channel.startsWith('#') ? `# ${channel}` : channel || '';
+    title.textContent = propagation ? 'Ausbreitungskarte' : message ? 'Empfangsdetails'
+      : channel && !channel.startsWith('#') ? `# ${channel}` : channel || '';
     channelsTab.setAttribute('aria-current', channel ? 'location' : 'page');
 
     if (channel && !archive) {
       view.archive = { messages: [], byId: new Map(), patches: new Map(), scroll: 0 };
       loadPage(view);
     } else if (message) {
-      if (!startDetail(view)) missingDetail(view);
+      if (!startMessage(view, mapToken || undefined)
+        && !(view.returnFromMap && previous.mapToken && startDetail(view, previous.mapToken, true))) missingDetail(view);
       title.focus({ preventScroll: true });
     } else if (channel) {
       showArchive(view, false);
@@ -533,8 +699,8 @@
   function restorePosition(view) {
     return {
       timeline: view.message ? view.archive?.scroll : screen.scrollTop,
-      detail: view.message ? screen.scrollTop : null,
-      token: view.detail?.token,
+      detail: view.message && !view.propagation ? screen.scrollTop : null,
+      token: view.mapToken || view.detail?.token,
       tail: !view.message && atEnd(),
     };
   }
@@ -546,7 +712,7 @@
     activity.clear();
     activityEpoch = -1;
     epoch++;
-    render(current.channel, current.message, restore);
+    render(current.channel, current.message, restore, current.propagation);
   }
 
   function hasUnseen(name, latest) {
@@ -659,7 +825,7 @@
           if (result.reset) {
             archives.delete(view.channel);
             savedDetail = null;
-            render(view.channel, view.message, restorePosition(view));
+            render(view.channel, view.message, restorePosition(view), view.propagation);
             return;
           }
           Object.assign(archive, { liveCursor: result.live_cursor, latest: result.latest, epoch: started });
@@ -827,9 +993,10 @@
   history.scrollRestoration = 'manual';
   back.addEventListener('click', () => history.back());
   channelsTab.addEventListener('click', () => {
-    if (current.channel) history.go(current.message ? -2 : -1);
+    if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
   });
-  window.addEventListener('popstate', event => render(event.state?.channel, event.state?.message));
+  window.addEventListener('popstate', event =>
+    render(event.state?.channel, event.state?.message, null, event.state?.propagation));
   screen.addEventListener('scroll', () => { if (!newMessages.hidden && atEnd()) updateNewMessages(); }, { passive: true });
   newMessages.addEventListener('click', () => {
     screen.scrollTop = screen.scrollHeight;

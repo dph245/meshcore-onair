@@ -72,6 +72,64 @@ class MobileArchiveTests(unittest.TestCase):
     def page(self, cursor=None):
         return self.archive.mobile_messages('Public', cursor)
 
+    def test_propagation_maps_only_public_adjacent_hops_at_reception_time(self):
+        a, b, observer = 'ab12' + '00' * 30, 'bc12' + '00' * 30, 'dd' * 32
+        ambiguous = ['cd12' + str(i) * 60 for i in (1, 2)]
+        unknown_location = 'de12' + '00' * 30
+        for key, latitude, kind, second in [(a, 52, 2, -5), (b, 53, 2, -5),
+                                            (observer, 54, 1, -5), (unknown_location, 55, 2, 20),
+                                            *((key, 56, 2, -5) for key in ambiguous)]:
+            packet = reception(second)
+            packet['decoded'].update(payload_name='ADVERT', payload_type=4, advert=dict(
+                signature_status='Gültig', public_key=key, name=key[:4], node_type=kind,
+                latitude=latitude, longitude=10, timestamp=BASE + second))
+            put(self.archive, [packet])
+        with self.archive.connect() as db, db:
+            db.execute('''INSERT INTO repeater_admin(public_key,latitude,longitude,valid_from,approximate,note)
+                VALUES(?,52.5,10,?,1,'Intern')''', (a, BASE + 1))
+        route = 'ab12bc12'
+        ids = put(self.archive, [
+            dict(reception(0, hops=route, size=2, observer=observer), rssi=-98, snr=0),
+            dict(reception(1, hops=route, size=2, observer=observer), rssi=-90, source_at=BASE - 60),
+            dict(reception(2, hops='ab12ef12cd12de12bc12', size=2, observer=observer), snr=2),
+            dict(reception(3, hops='ab12ef12', size=2, observer=observer), snr=3),
+            dict(reception(4, observer=observer), snr=9),
+            reception(5, hops='aaaa', size=2, observer=observer),
+            reception(6, hops=route, size=2, observer=HIDDEN),
+            reception(7, 'Andere Nachricht', hops=route, size=2, observer=observer),
+            reception(8, observer=observer, missing_path=True),
+            reception(50, hops=route, size=2, observer=observer),
+        ])
+        ignored(self.archive)
+        item = next(item for item in self.page()['items'] if item['id'] == ids[0])
+        cursor = item['detail_cursor']
+        self.enterContext(patch.object(app.state, 'archive', self.archive, create=True))
+        url = f"/api/archive/messages/{ids[0]}/propagation?" + urlencode(dict(channel='Public', cursor=cursor))
+        code, headers, body = asyncio.run(request(app, url))
+        self.assertEqual((code, headers['cache-control']), (200, 'no-store'))
+        result = json.loads(body)
+        self.assertFalse(result['limited'])
+        paths = result['paths']
+        self.assertEqual([path['id'] for path in paths], [*ids[:5], ids[8]])
+        original = result['points'][paths[0]['hops'][0]]
+        moved = result['points'][paths[1]['hops'][0]]
+        self.assertEqual((original['lat'], original['approximate'], moved['lat'], moved['approximate']),
+                         (52, False, 52.5, True))
+        self.assertEqual(paths[2]['hops'][1:-1], ['unknown', 'ambiguous', 'missing_position'])
+        self.assertEqual({result['points'][path['observer']]['kind'] for path in paths}, {'observer'})
+        self.assertEqual([path.get('signal') for path in paths], [[-98, 0], [-90, None], [None, 2], None, None, None])
+        self.assertEqual([path['hops'] for path in paths[-2:]], [[], None])
+        self.assertTrue(all(field.encode() not in body for field in (a, observer, 'Intern', 'raw_hex')))
+
+        with patch.object(mobile, 'MAP_LIMIT', 2):
+            capped = self.archive.mobile_propagation('Public', ids[0], cursor)
+            self.assertTrue(capped['limited'])
+            self.assertEqual([path['id'] for path in capped['paths']], ids[:2])
+        with self.archive.connect() as db, db:
+            db.execute('UPDATE repeater_admin SET ignored=1 WHERE public_key=?', (a,))
+        self.assertEqual(asyncio.run(request(app, url))[0], 409)
+        self.assertEqual(asyncio.run(request(app, url + '&renew=true'))[0], 409)
+
     def test_live_refreshes_old_anchors_and_keeps_detail_paging_at_its_snapshot(self):
         ids = put(self.archive, [reception(0, observer='11' * 32), reception(1), reception(2),
                                  reception(3, 'Andere Nachricht')])

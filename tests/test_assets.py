@@ -123,7 +123,8 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'Testdaten', mobile_body)
         self.assertEqual(
             set(re.findall(rb'(?:src|href)="(/static/[^?"]+)', mobile_body)),
-            {b'/static/mobile/mobile.css', b'/static/mobile/mobile.js'},
+            {b'/static/mobile/mobile.css', b'/static/mobile/mobile.js',
+             b'/static/vendor/leaflet/leaflet.css', b'/static/vendor/leaflet/leaflet.js'},
         )
         admin = onair_web.STATIC.parent / 'admin'
         pages = [body.decode(), mobile_body.decode(), *(render_page(admin / name, onair_web.STATIC)

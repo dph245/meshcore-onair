@@ -1,5 +1,12 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 5a
+
+Stand 30.11.2026. Die Empfangsdetails öffnen eine Leaflet-Karte mit den
+belegten Teilstrecken der ausgewählten Nachricht. Empfangspfade lassen
+sich antippen. Historische Standorte folgen der öffentlichen Repeater-Policy.
+[Kartenverhalten, Messung und Abnahme](docs/onair-mobile.md#sprint-5a--ausbreitungskarte).
+
 ## OnAir Mobile, Sprint 4b
 
 Stand 30.11.2026. `/mobile` nutzt `/ws?stream=signal` für gebündelte

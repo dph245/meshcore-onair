@@ -6,13 +6,15 @@ import time
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from onair_observer_radio import observer_identity
+from onair_observer_radio import PUBLIC_KEY, observer_identity
 from onair_prefixes import classify_prefix
 from onair_repeater_policy import RepeaterPolicy
+from onair_trace_history import Identities, load_locations, locate
 
 WINDOW_SECONDS = 30
 PAGE_LIMIT = 30
 DETAIL_LIMIT = 30
+MAP_LIMIT = 128
 SCAN_BUDGET = 2000
 COUNT_BUDGET = 512
 BATCH = 64
@@ -352,14 +354,13 @@ def _receptions(db, rows):
     return items, hops
 
 
-def receptions(db, channel, ident, cursor, live=False, renew=False):
-    """Read chronological receptions for an anchor issued by messages()."""
+def _detail_anchor(db, channel, ident, cursor, renew):
     policy, revision = _snapshot_policy(db)
     name, old_revision, snapshot, anchor_id, after = _decode(_detail_cursors, cursor)
     if (channel, ident) != (name, anchor_id) or (old_revision != revision and not renew):
         raise StaleMobileCursor
     if renew:
-        if live or after is not None:
+        if after is not None:
             raise StaleMobileCursor
         snapshot = _watermark(db)
     row = db.execute("""SELECT received,packet_json FROM packets
@@ -371,12 +372,20 @@ def receptions(db, channel, ident, cursor, live=False, renew=False):
         raise StaleMobileCursor
 
     seed = (row[0], ident)
-    high = seed[0] + WINDOW_SECONDS
     if renew:
         anchor, progress = state.anchor(seed, identity, None)
         if progress or anchor != seed:
             raise StaleMobileCursor
         state.work = 0
+    return state, revision, seed, packet, identity, after
+
+
+def receptions(db, channel, ident, cursor, live=False, renew=False):
+    """Read chronological receptions for an anchor issued by messages()."""
+    if live and renew:
+        raise StaleMobileCursor
+    state, revision, seed, packet, identity, after = _detail_anchor(db, channel, ident, cursor, renew)
+    snapshot, high = state.snapshot, seed[0] + WINDOW_SECONDS
     if live:
         current = _watermark(db)
         if after is not None or current < snapshot:
@@ -403,30 +412,9 @@ def receptions(db, channel, ident, cursor, live=False, renew=False):
         message = state.summary(seed, identity, packet, detail=True)
         message['channel'] = channel
         rows.append((ident, seed[0], packet))
-    position = tuple(after) if after is not None else seed
-    next_cursor = None
-    search_limited = True
-    exhausted = False
-    while state.work < SCAN_BUDGET:
-        limit = min(BATCH, SCAN_BUDGET - state.work)
-        batch = state.window(NEWER_SQL, seed[0], high, position, limit)
-        for row_id, received, raw in batch:
-            candidate = state.match(raw, identity)
-            if candidate:
-                if len(rows) == DETAIL_LIMIT:
-                    search_limited = False
-                    break
-                rows.append((row_id, received, candidate))
-            position = (received, row_id)
-        else:
-            if len(batch) < limit:
-                exhausted = True
-                search_limited = False
-                break
-            continue
-        break
-    if not exhausted:
-        next_cursor = _encode(_detail_cursors, (channel, revision, snapshot, ident, position))
+    position, exhausted, search_limited = _collect_receptions(
+        state, seed, identity, rows, tuple(after) if after is not None else seed, DETAIL_LIMIT)
+    next_cursor = None if exhausted else _encode(_detail_cursors, (channel, revision, snapshot, ident, position))
     items, hops = _receptions(db, rows)
     result = dict(items=items, hops=hops, next_cursor=next_cursor, search_limited=search_limited)
     if message is not None:
@@ -434,3 +422,95 @@ def receptions(db, channel, ident, cursor, live=False, renew=False):
     if renew:
         result['live_cursor'] = _encode(_detail_cursors, (channel, revision, snapshot, ident, None))
     return result
+
+
+def _collect_receptions(state, seed, identity, rows, position, capacity):
+    high = seed[0] + WINDOW_SECONDS
+    while state.work < SCAN_BUDGET:
+        limit = min(BATCH, SCAN_BUDGET - state.work)
+        batch = state.window(NEWER_SQL, seed[0], high, position, limit)
+        for row_id, received, raw in batch:
+            candidate = state.match(raw, identity)
+            if candidate:
+                if len(rows) == capacity:
+                    return position, False, False
+                rows.append((row_id, received, candidate))
+            position = (received, row_id)
+        if len(batch) < limit:
+            return position, True, False
+    return position, False, True
+
+
+def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None):
+    """Map only hops attested by public flood receptions for this message."""
+    state, _, seed, packet, identity, after = _detail_anchor(db, channel, ident, cursor, renew)
+    if after is not None:
+        raise StaleMobileCursor
+    rows = [(ident, seed[0], packet)]
+    _, exhausted, _ = _collect_receptions(state, seed, identity, rows, seed, MAP_LIMIT)
+
+    identities = Identities(db, policy=state.policy)
+    # Prefixes are resolved against all original repeater identities, including ignored keys.
+    keys = sorted(key for key, record in identities.nodes.items() if record['node_type'] == 2)
+    resolved = {}
+    for _, _, packet in rows:
+        decoded = packet['decoded']
+        if decoded.get('route_type') not in (0, 1):
+            continue
+        for token in _path(decoded) or ():
+            if token in resolved:
+                continue
+            key, ambiguous = classify_prefix(keys, token.hex())
+            status = 'ambiguous' if ambiguous else 'unknown'
+            if key is not None:
+                status = 'collision' if identities.visibility.hidden(key, prefix_bytes=len(token)) else 'resolved'
+            resolved[token] = dict(public_key=key, state=status)
+
+    observers = {}
+    for _, _, packet in rows:
+        key = observer_identity(packet.get('origin_id'))
+        if key in observers:
+            continue
+        # Legacy labels are not location identities. Exact Observer IDs can use signed ADVERTs.
+        if key is None or not PUBLIC_KEY.fullmatch(key):
+            observers[key] = dict(public_key=None, state='unknown')
+        elif identities.visibility.hidden(key, identities.nodes.get(key, {}).get('node_type', 2)):
+            observers[key] = dict(public_key=key, state='collision')
+        else:
+            observers[key] = dict(public_key=key, state='resolved')
+
+    locations = load_locations(db, (*resolved.values(), *observers.values()), position_cache)
+    points, point_ids, paths = [], {}, []
+
+    def reference(record, stamp, kind, label):
+        if record['state'] != 'resolved':
+            return record['state']
+        point, issue = locate(record, locations, stamp, state.policy)
+        if point is None:
+            return issue
+        key = (kind, record['public_key'], point['latitude'], point['longitude'], bool(point.get('approximate')))
+        if key not in point_ids:
+            point_ids[key] = len(points)
+            points.append(dict(kind=kind, name=label, lat=key[2], lon=key[3], approximate=key[4]))
+        return point_ids[key]
+
+    for row_id, received, packet in rows:
+        decoded = packet['decoded']
+        path = _path(decoded) if decoded.get('route_type') in (0, 1) else None
+        hops = []
+        for token in path or ():
+            record = resolved[token]
+            label = identities.nodes.get(record['public_key'], {}).get('name') or token.hex()
+            hops.append(reference(record, received, 'repeater', label))
+        observer_key = observer_identity(packet.get('origin_id'))
+        label = packet.get('origin') or identities.nodes.get(observer_key, {}).get('name') or 'Observer unbekannt'
+        observer = reference(observers[observer_key], received, 'observer', label)
+        item = dict(id=row_id, received_at=received, hops=None if path is None else hops, observer=observer)
+        if isinstance(observer, str) or points[observer]['name'] != label:
+            item['observer_name'] = label
+        if hops and isinstance(hops[-1], int) and isinstance(observer, int):
+            rssi, snr = _signal(packet.get('rssi')), _signal(packet.get('snr'))
+            if rssi is not None or snr is not None:
+                item['signal'] = [rssi, snr]
+        paths.append(item)
+    return dict(points=points, paths=paths, limited=not exhausted)

@@ -568,6 +568,19 @@ def search_mobile_receptions(ident: int = PathParam(ge=1), channel: str = Query(
         raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
 
 
+@app.get('/api/archive/messages/{ident}/propagation')
+def mobile_propagation(ident: int = PathParam(ge=1), channel: str = Query(min_length=1),
+                       cursor: str = Query(min_length=1, max_length=4096), renew: bool = False):
+    if channel not in onair_channels.CHANNELS:
+        raise HTTPException(404, 'Unbekannter Kanal.')
+    try:
+        return app.state.archive.mobile_propagation(channel, ident, cursor, renew)
+    except StaleMobileCursor as exc:
+        raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, 'Archiv momentan nicht verfügbar.') from exc
+
+
 @app.get('/api/mobile/activity')
 def mobile_channel_activity(channel: list[str] | None = Query(None, max_length=64)):
     names = tuple(dict.fromkeys(channel)) if channel else tuple(onair_channels.CHANNELS)

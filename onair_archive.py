@@ -37,6 +37,7 @@ import onair_admin_history as admin_history
 from onair_mobile_archive import activity as mobile_activity
 from onair_mobile_archive import live_messages as mobile_live_messages
 from onair_mobile_archive import messages as mobile_messages
+from onair_mobile_archive import propagation as mobile_propagation
 from onair_mobile_archive import receptions as mobile_receptions
 from onair_positions import (MODES as POSITION_MODES, backup_before_migration,
                              migrate as migrate_positions, maintain as maintain_positions,
@@ -67,6 +68,8 @@ class Archive:
         self._trace_locations = TracePositionCache()
         self._admin_trace_locations = TracePositionCache()
         self._admin_trace_lock = Lock()
+        self._mobile_locations = TracePositionCache()
+        self._mobile_map_lock = Lock()
         self.rf_neighbor_queue = Queue(maxsize=128)
         self.rf_neighbor_saved = 0
         self.rf_neighbor_dropped = 0
@@ -953,6 +956,10 @@ class Archive:
     def mobile_receptions(self, channel, ident, cursor, live=False, renew=False):
         with self.connect() as db:
             return mobile_receptions(db, channel, ident, cursor, live, renew)
+
+    def mobile_propagation(self, channel, ident, cursor, renew=False):
+        with self._mobile_map_lock, self.connect() as db:
+            return mobile_propagation(db, channel, ident, cursor, renew, position_cache=self._mobile_locations)
 
     def mobile_activity(self, channels):
         with self.connect() as db:
