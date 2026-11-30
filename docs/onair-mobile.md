@@ -1,0 +1,327 @@
+# OnAir Mobile
+
+Stand 30.11.2026. Ein mobiles Lese-Frontend ist mit dem vorhandenen
+Observer-Archiv machbar. Der Pakethash eignet sich als schneller Suchschlüssel
+für die geprüften Feeds. Für die Gruppierung sind zusätzlich die Nutzdaten
+und ein begrenzter Empfangszeitraum maßgeblich.
+
+## Architektur und Wiederverwendung
+
+Eine eigene Seite unter `/mobile` mit HTML, CSS und JavaScript in
+`static/mobile/` nutzt denselben Origin, FastAPI-Prozess und SQLite-Bestand.
+`onair_web.py` kann dafür `onair_assets.render_page()` und den vorhandenen
+`/static`-Mount nutzen. Das Dockerfile kopiert bereits den gesamten
+Static-Baum. Die Desktop-Seite unter `/` behält ihre eigenen Assets und
+Schnittstellen. Die mobile Navigation führt von der Kanalliste zum
+Nachrichtenverlauf und von dort zu den Empfangsdetails. Der bestehende
+MQTT-Subscriber bleibt der einzige Eingang.
+
+| Vorhanden | Nutzung und Grenze |
+| --- | --- |
+| [`GET /api/channels`](../onair_web.py#L449) | Liefert alle konfigurierten Kanalnamen. Die Übersicht kann damit starten. Letzte Nachricht und Aktivitätszahlen würden eine eigene kompakte Abfrage erfordern. |
+| [`GET /api/archive`](../onair_web.py#L434) und [`Archive.search()`](../onair_archive.py#L945) | `kind=GRP_TXT&channel=…` liefert Empfangszeilen mit Archiv-ID. Detailkandidaten lassen sich zusätzlich nach `observer_hash`, `since` und `until` eingrenzen. `before`/`next_before` blättern nach Empfangs-ID, maximal 100 Zeilen je Antwort. Eine Seite kann mitten in einer Nachrichtengruppe enden. |
+| [`/ws?stream=delta`](../onair_web.py#L710) | Liefert einen Snapshot und sequenzierte Empfangsdeltas. Der Puffer fasst 500 Gruppen mit je bis zu 50 Empfangsdetails. Der Stream überträgt alle Pakettypen, Rohansicht und Status. Er eignet sich später als Aktualisierungssignal. Die Detailhistorie kommt aus dem Archiv. |
+| [`onair_mqtt.py`](../onair_mqtt.py#L373), [`onair_channels.py`](../onair_channels.py#L47) und [`static/app.js`](../static/app.js#L753) | Der Server dekodiert `GRP_TXT` v0 mit lokal konfigurierten Schlüsseln. Die vorhandene Kanalliste demonstriert Archivpaging und Textausgabe. Ihre Gruppierung nach Observer-Hash zählt die bisher geladenen Empfänge. |
+| [`/api/map-nodes`](../onair_web.py#L625), [`onair_repeater_policy.py`](../onair_repeater_policy.py), [`onair_trace_positions.py`](../onair_trace_positions.py) | Wiederverwendbare öffentliche Karten- und Standortregeln. Ereignisbezogene Positionen brauchen eine Auflösung zur Zeit des einzelnen Empfangs. |
+
+## Verbindliche UI- und UX-Anforderungen
+
+OnAir Mobile ist ein eigenständiges Mobile-first-Frontend mit der
+Bedienqualität einer nativen Smartphone-App und eigener visueller Sprache.
+Eine responsive Ableitung der Desktop-Oberfläche ist ausgeschlossen.
+Gemeinsame Backend-Funktionen werden wiederverwendet. Desktop-Komponenten
+kommen nur zum Einsatz, wenn sie für die mobile Bedienung geeignet sind.
+
+- Primäre Zielbreite sind 360–430 CSS-Pixel. Safe Areas und die dynamische
+  Viewport-Höhe berücksichtigen, auch bei eingeblendeter Tastatur.
+- Bottom Navigation und konsistentes Zurück-Verhalten. Die Scrollposition
+  bei Navigation und Live-Aktualisierungen erhalten.
+- Kanäle und Nachrichten wie in einem Messenger darstellen. Technische
+  Empfangsdetails in eigenen Ansichten oder Bottom Sheets öffnen.
+- Touch-Ziele möglichst 44–48 CSS-Pixel groß gestalten. Keine horizontal
+  scrollenden Tabellen, Desktop-Menüs oder Hover-abhängigen Funktionen.
+- Kompakt, ruhig und funktional gestalten, ohne dekorative Überladung.
+  Light und Dark Mode unterstützen.
+- JavaScript-, Rendering- und Netzwerkbelastung möglichst gering halten.
+  Die Architektur für eine spätere installierbare PWA vorbereiten.
+  PWA-Funktionen gehören in einen späteren Sprint.
+
+Die UI-Abnahme braucht gerenderte Smartphone-Ansichten und geprüfte
+Touch-Bedienung im Zielbreitenbereich. Automatisierte Funktionstests
+ergänzen diese Abnahme.
+
+## Korrelation und Datenmodell
+
+- Im lokalen Gessaman-Quellstand `2cd32412` berechnet
+  `Packet::calculatePacketHash()` (`src/Packet.cpp`) für Group-Text die
+  ersten acht Bytes von SHA-256 über Payload-Typ und vollständige Funk-Payload.
+  `MQTTMessageBuilder.cpp` verwendet diesen Hash für Paketmeldungen.
+  Pfad, Transportcodes und restliche Header-Bits gehen dabei nicht ein.
+  OnAir übernimmt den gemeldeten Hash und prüft seine Herkunft oder Semantik
+  beim Gruppieren bisher nicht.
+- Read-only-Stichprobe der letzten 5.000 archivierten `GRP_TXT`-Zeilen
+  nach Paket-ID: 5.000 RX, davon 2.240 einem dekodierten Kanal zugeordnet.
+  Alle gemeldeten Hashes entsprachen der Gessaman-Berechnung. Von 274 Gruppen
+  mit identischer Version und Payload hatten 273 mehrere Observer und
+  unterschiedliche Pfade. Bei 122 Gruppen lagen mehr als zehn Sekunden
+  zwischen erstem und letztem Empfang, bei keiner mehr als 60 Sekunden.
+  Die Stichprobe liefert Hinweise für ein Zeitfenster. Sie enthält keine
+  Referenzsendungen, mit denen sich Fehlzuordnungen beziffern ließen.
+- Die Gruppierung folgt der [Korrelationsstrategie aus Sprint 1](#empfohlene-korrelationsstrategie).
+  Gleiche Texte, Sendernamen, Channel-Hash-Bytes und Pfade sind für sich
+  keine Identitätsmerkmale.
+- **Nachricht** enthält eine serverseitige ID pro zeitlich abgegrenzter
+  Gruppe, Kanal, Text, ersten und letzten sichtbaren Empfang sowie ggf. einen
+  sichtbaren Empfangszähler. **Empfang** enthält die Archiv-ID, `origin_id`
+  als vollständige Observer-ID, soweit vorhanden, und `origin` als Label,
+  RSSI in dBm, SNR in dB, `received_at` und die geordneten Hop-Präfixe mit
+  übertragener Breite. `time` ist eine optionale Feed-Uhrzeit bzw. ein
+  lokaler Ersatzwert. Für Group-Text persistiert der aktuelle Decoder kein
+  normalisiertes `source_at`. Fehlende Werte bleiben offen. Die Archiv-ID
+  hält auch mehrere Meldungen desselben Observers als eigene Belege fest.
+
+## Schnittstellen und Betrieb
+
+- Für einen ersten Archivprototyp genügen die vorhandenen Routen. Für die
+  Zielansicht sind eine paginierte Nachrichtenliste je Kanal und ein
+  paginiertes Empfangsdetail je Nachrichten-ID sinnvoll. Der Listen-Cursor
+  braucht eine stabile Ordnung pro Gruppe mit eindeutigem Tie-Breaker und
+  einer Archiv-Obergrenze pro Abrufserie. Detailseiten sollen alle im
+  Korrelationsfenster auffindbaren und öffentlich sichtbaren Empfänge
+  erreichbar machen. Ein Zähler darf sich nur auf diese Sicht beziehen.
+- Die Stichprobe nutzte `packets_kind_id`. `EXPLAIN QUERY PLAN` für
+  zeitlich und per Cursor begrenzte Kanal- und Hash-Abfragen nutzte
+  `packets_channel_id` bzw. `packets_hash_id`. Das genügt für den ersten
+  Versuch. Kompakte Listen und Details auf Abruf sparen Bandbreite, breite
+  Archiveingrenzungen und JSON-/Policy-Prüfungen kosten CPU und Lese-I/O.
+  Erst bei gemessenen Grenzen oder nachgewiesenen Hash-Lücken einen
+  indizierten Payload-Fingerabdruck mit Archiv-ID und Zeitbezug oder eine
+  inkrementelle Nachrichtenprojektion prüfen. Migration erst nach Freigabe.
+- Der Live-Stream und der Archivschreiber erhalten Pakete unabhängig.
+  Mobil kann das Delta deshalb zunächst als Signal für einen gebündelten
+  Archiv-Abruf dienen. Nach Sequenzlücke oder Wiederverbindung vom
+  Snapshot neu starten und den Archivstand nachziehen. Bei Nutzung der
+  Statusfelder gelten Snapshots als Vollstand und Deltas als Teilupdates.
+  Öffentliche Policy-Revisionen invalidieren auch geöffnete Details und
+  ausstehende Abrufe. Bei häufigen Live-Aufrufen die tatsächliche Bandbreite prüfen,
+  bevor ein gefiltertes Live-Profil ergänzt wird.
+- Kanalnamen und entschlüsselter Text sind über die vorhandenen
+  öffentlichen Schnittstellen abrufbar. Ein mobiler Chatverlauf macht diese
+  Daten leichter auffindbar. Vor der Freigabe Kanalumfang und Zielgruppe
+  klären. Eine mobile Kanalauswahl allein bietet keinen Zugriffsschutz.
+  Schlüssel bleiben serverseitig. Text als Text rendern, Datenantworten
+  ohne persistenten Browser-Cache ausliefern und keine Rohframes oder
+  internen Identitäten in mobile Antworten übernehmen. Standorte, Empfänger
+  und Pfade lassen sich auch aus mehreren sichtbaren Belegen ableiten.
+
+## Empfangspfade und spätere Karte
+
+Die [zentrale öffentliche Leseregel](repeater-admin.md#sprint-2--öffentliche-lesepfade)
+gilt vor Auswahl, Gruppierung und Zählung. Ignore erfasst auch Observer sowie
+Pfade mit einem Präfix, das auf einen ignorierten Key passen kann. Für
+sichtbare Empfangsbelege nur unter bekannten Repeater-Identitäten auflösen,
+mit der übertragenen Präfixbreite und der vollständigen Kandidatenmenge.
+Mehrdeutige und unbekannte Hops bleiben als solche markiert. Die
+[gemeinsame Kartenregel](map-visibility.md) und `RepeaterPolicy.position_at()`
+gelten auch für die spätere Geometrie, einschließlich datierter
+Standortüberschreibungen und historischer ADVERT-Belege. Bei fehlender oder
+mehrdeutiger Position bleiben Kartenabschnitte offen. Die Topologie zeigt
+beobachtete Pfadfolgen. RSSI und SNR gehören zum jeweiligen Observer-Empfang
+und liefern keine Messwerte für die vorherigen Zwischenstrecken.
+
+## Offene Fragen und Sprintplan
+
+Offen sind die Funkreferenz für das empfohlene 30-Sekunden-Fenster,
+die Abdeckung weiterer Firmware-/Observer-Quellen, Kanalidentität bei Alias oder
+Schlüsselwechsel, der freizugebende Kanalumfang sowie der Bedarf an
+Kanalvorschau, Live-Aktualität und historischen Positionen.
+
+| Sprint | Abnahmeziel |
+| --- | --- |
+| 1 · Korrelation | Abgeschlossen. Archivstichproben und synthetische Fälle ausgewertet, Fenster empfohlen und Kandidatenabfragen gemessen. Kontrollierte Funkreferenz ausstehend. |
+| 2a · Visueller Mobile-first-Prototyp | Bereit zur manuellen Designabnahme. Kanalliste, Nachrichtenverlauf und exemplarische Empfangsdetails unter `/mobile` mit gekennzeichneten lokalen Testdaten. |
+| 2 · Mobiles Archiv | Eigener Einstieg, Kanalauswahl und Chatverlauf mit begrenztem Paging. Schmale Mobilansicht, Zeitangaben und bestehende Desktop-Routen prüfen. |
+| 3 · Empfangsdetails | Alle auffindbaren öffentlichen Belege einer Gruppe paginiert öffnen. Tests für Hash-Kollisionen, Seitenübergänge, Ignore, fehlende Messwerte und mehrdeutige Pfade. Erst danach Bedarf für eine Projektion entscheiden. |
+| 4 · Live | Reconnect, verspätete Archiv-Commits, Policy-Wechsel und doppelte Ereignisse testen. Datenvolumen und Desktop-Verhalten vergleichen. |
+| 5 · Karte und Topologie | Beobachtete Pfade mit zeitbezogenen, freigegebenen Positionen darstellen. Mehrdeutige Hops, datierte Overrides und fehlende Abschnitte im Browser prüfen. |
+
+### Designabnahme Sprint 2a
+
+`/mobile` öffnet die Kanalliste. Im Kanal beginnt die Ansicht bei den
+neuesten Nachrichten. Ein Tipp auf eine Nachricht öffnet die
+Empfangsbelege. Die Zurück-Taste und die Browser-Historie stellen den
+vorherigen Ausschnitt wieder her. Die untere Navigation führt direkt zur
+Kanalliste und wechselt zwischen heller und dunkler Darstellung. Die
+Systemeinstellung gilt bis zur ersten manuellen Auswahl.
+
+Chromium mit Touch-Emulation bei 360 × 780, 393 × 852 und 430 × 932
+CSS-Pixeln prüfte alle drei Ansichten in beiden Farbschemata, Wischen,
+Zurück und Vorwärts, Scrollpositionen und eine verringerte Viewport-Höhe.
+Die Browseranfragen beschränkten sich dabei auf das HTML und die drei
+lokalen Assets. Alle 297 Python-Tests bestanden, einschließlich der
+Prüfung der versionierten Assets für `/` und `/mobile`. Die manuelle
+Designabnahme steht aus.
+
+## Prüfung in Sprint 0
+
+18 gezielte Bestandstests zu Kanaldekodierung, Live-Puffer und öffentlichen
+Repeater-Regeln bestanden. Der separate Archiv-HTTP-Lauf erreichte sein
+Zeitlimit. Der WebSocket-Test zum Policy-Wechsel meldete einen Fehler beim
+Warten auf die Verbindung und erreichte im Wiederholungslauf das Zeitlimit.
+Die Archivstichprobe und die Query-Pläne stammen aus einem Read-only-Zugriff.
+
+Der kurze Wiederholungslauf in Sprint 1 endete im Archiv-HTTP-Einzeltest
+nach acht Sekunden und im WebSocket-Policy-Test nach neun Sekunden,
+dort nach einem Fehler beim Verbindungsaufbau. Loopback-Bind/Listen ist
+in der Sandbox gesperrt. Beide Tests arbeiten intern über ASGI bzw.
+Queues und öffnen keinen Server-Socket. Ein einfacher
+`asyncio.to_thread()`-Aufruf lief durch. Die Ursache der Timeouts
+bleibt offen.
+
+## Sprint 1 · Korrelation
+
+### Archivstichproben und Fenstervergleich
+
+Lokales SQLite-Archiv, Schema 19, nur lesend, Snapshot bis Paket-ID
+2.765.737. Pro Stichtag die letzten 5.000 `GRP_TXT`-Zeilen nach ID über
+`packets_kind_id` gelesen. Die historischen ID-Obergrenzen stammen aus
+einem Seek über `packets_received` bis 12:00 UTC. Der jüngste Block
+übernimmt die Stichprobe aus Sprint 0. Alle Zeitangaben in der Tabelle
+sind UTC.
+
+| Empfangszeitraum 2026 | Archiv-ID-Spanne | Vollständige Observer-IDs | RX ohne Observer-ID | RX mit dekodiertem Kanal |
+| --- | ---: | ---: | ---: | ---: |
+| 19.09. 05:40 bis 20.09. 11:54 | 124.993–142.223 | 2 | 4.303 | 3.994 |
+| 14.10. 14:39 bis 15.10. 11:59 | 854.760–878.226 | 2 | 0 | 3.430 |
+| 07.11. 19:44 bis 08.11. 09:59 | 2.001.310–2.015.954 | 3 | 0 | 3.276 |
+| 29.11. 18:44 bis 30.11. 03:52 | 2.752.995–2.765.646 | 5 | 0 | 2.240 |
+
+Insgesamt sechs verschiedene vollständige Observer-IDs. Alle 20.000
+Zeilen waren RX der Protokollversion 0. Die erneut aus `raw_hex`
+dekodierten Typen, Versionen, Pfade und vollständigen Payloads stimmten
+mit der Archivdekodierung überein. Alle gemeldeten Hashes entsprachen
+der Gessaman-Berechnung aus Sprint 0. Es gab keine fehlenden oder
+abweichenden Hashes und keinen Hash mit mehreren Payloads. Das Archiv hatte
+keine aktive Ignore-Regel. Zeilen ohne Observer-ID erlauben nur die
+Sichtbarkeitsprüfung anhand der vorhandenen Paketmerkmale und keine
+Zuordnung zu einem vollständigen Observer.
+
+Die Tabelle zählt Nutzdatenidentitäten je Stichprobe, deren Dauer vom
+ersten bis zum letzten Empfang das Fenster überschreitet, sowie die
+daraus erzeugten Gruppen. Als Basis dienen 3.366 Identitäten insgesamt,
+davon 2.360 in den 12.940 RX mit dekodiertem Kanal.
+
+| Fenster | Spanne darüber, alle / dekodiert | Gruppen nach Anwendung, alle / dekodiert |
+| --- | ---: | ---: |
+| 10 s | 388 / 297 | 3.772 / 2.671 |
+| 30 s | 9 / 7 | 3.375 / 2.367 |
+| 60 s | 4 / 3 | 3.370 / 2.363 |
+| 120 s | 2 / 1 | 3.368 / 2.361 |
+
+Bei Identitäten mit mehreren RX lag die Spanne im Median bei 4,75 s
+und bei p95 bei 13,46 s. Von den sieben dekodierten Identitäten mit
+Spanne über 30 s hatten drei ausschließlich kürzere Einzelabstände.
+Eine hatte rund 58 Minuten Abstand zwischen zwei aufeinanderfolgenden
+Empfängen. Payload-Gleichheit allein würde diese zusammenführen.
+Unter RX mit vollständiger Observer-ID wiederholte sich die Kombination
+aus ID, Rohframe, Feed-Uhrzeit, RSSI und SNR in den Stichproben nicht.
+Die Kombination liefert keinen verlässlichen Nachweis einer doppelten
+MQTT-Zustellung. Stichprobenränder können Empfänge abschneiden. Die
+Gruppenzahlen erlauben keine Messung von Fehlzuordnungen.
+
+### Empfohlene Korrelationsstrategie
+
+1. Die [zentrale öffentliche Leseregel](#empfangspfade-und-spätere-karte)
+   mit derselben Policy-Revision auf jeden Kandidaten anwenden.
+   Unsichtbare RX dürfen weder Anker noch Zähler oder Seitenbegrenzung
+   beeinflussen.
+2. Sichtbare `GRP_TXT`-RX je Typ, Protokollversion und vollständiger,
+   binär gleicher Funk-Payload chronologisch nach
+   `(received, Archiv-ID)` verarbeiten. Der erste freie Empfang öffnet
+   ein **inklusives 30-Sekunden-Fenster**. Der erste passende Empfang
+   jenseits dieser Grenze öffnet eine neue Gruppe. Spätere RX verschieben
+   die Grenze nicht. Bei identischen Payloads nach 0, 30 und 60 s
+   gehören die ersten zwei RX zur ersten Gruppe.
+3. Den Observer-Hash für die Kandidatensuche verwenden. Jeder Treffer
+   braucht den vollständigen Bytevergleich. Der Zeitindex ermöglicht
+   eine vollständige Kandidatensuche im begrenzten Intervall auch bei
+   fehlenden oder abweichenden Hashes. Für die Korrelation gilt der
+   OnAir-Empfangszeitpunkt. Eine ältere Feed-Uhrzeit lässt das Fenster
+   nicht wieder aufgehen. Ein nach Ablauf eingetroffener Feed kann
+   dadurch eine weitere Gruppe erzeugen.
+4. Archiv-IDs als Belege beibehalten. Mehrere Zustellungen nur bei
+   belastbarer Zustellidentität zusammenzählen. Für Group-Text fehlen
+   im bestehenden Archiv MQTT-DUP, Message-ID und normalisierte
+   Quellzeit. Daher sichtbare Archivempfänge zählen und Wiederholungen
+   desselben Observers beibehalten.
+5. Den Anker aus einer festgelegten Archiv-Obergrenze und Policy-Revision
+   reproduzieren. Beim Paging den offenen Anker je Payload
+   weiterreichen oder von einer bekannten Gruppengrenze aus
+   rekonstruieren. Ein Abstand über 30 s trennt sicher. Ein Ausschnitt
+   mit unbekanntem Vorlauf kann trotz Fensterbegrenzung einen falschen
+   Anker erzeugen. Bei erreichtem Suchbudget die Vollständigkeit offen
+   lassen und die Suche fortsetzbar halten.
+
+30 s umfasst deutlich mehr der beobachteten Payload-Gruppen als 10 s.
+60 s und 120 s führen nur vier bzw. sechs weitere dekodierte Gruppen
+zusammen und vergrößern die Zeitspanne, in der zwei byteidentische
+Funkaussendungen verschmelzen können. Identische Wiederholungen im
+selben Fenster bleiben mehrdeutig. Für eine spätere Kalibrierung braucht
+es kontrollierte Funkreferenzen.
+
+### Kandidatenabfragen und Referenzfälle
+
+Je sechs gleichmäßig über die zeitlich sortierten dekodierten
+Payload-Identitäten ausgewählte Fälle pro Zeitraum. Hash- und
+Zeitabfragen beginnen beim ersten Empfang der Identität. Die
+Kanalabfrage blickt von dort 15 Minuten zurück. Median und p95 aus
+24 Fällen mit je drei warmen Wiederholungen, inklusive SQLite,
+JSON-Dekodierung, öffentlicher
+Leseregel und ggf. Bytevergleich. Die JSON-Größe ist die Summe der
+Bytegrößen der zurückgegebenen `packet_json`-Felder.
+
+| Index und Abfrage | ms Median / p95 | Zeilen Median / p95 | KiB Median / p95 |
+| --- | ---: | ---: | ---: |
+| `packets_hash_id`, 30 s, ID-Obergrenze | 0,056 / 0,218 | 6 / 26 | 10,3 / 34,1 |
+| `packets_received`, 10 s | 0,059 / 0,217 | 6 / 25 | 10,3 / 32,7 |
+| `packets_received`, 30 s | 0,097 / 0,377 | 11,5 / 43 | 16,3 / 69,2 |
+| `packets_received`, 60 s | 0,160 / 0,814 | 18 / 86 | 25,4 / 125,4 |
+| `packets_received`, 120 s | 0,189 / 1,319 | 20,5 / 139 | 31,5 / 212,5 |
+| `packets_channel_id`, 15 min, ID-Spanne und Limit 100 | 0,763 / 1,226 | 34 / 100 | 49,6 / 149,3 |
+
+`EXPLAIN QUERY PLAN` zeigte jeweils einen Index-Seek. Die Hash- und
+Zeitabfragen lieferten nach Bytevergleich für alle 24 Fälle und vier
+Fenster dieselben IDs. Beim Hash-Index ist die Zeit ein Restfilter.
+Eine historische Kanalabfrage mit der globalen ID-Obergrenze lief im
+ersten Versuch in das 15-Sekunden-Budget des Messlaufs. Die gemessene
+Kanalabfrage hatte deshalb zusätzlich eine untere und eine obere ID
+aus dem jeweiligen Stichprobenblock. Für ungebundene historische
+Zeitspannen den Zeitindex und ein Abfragebudget vorsehen.
+Ein kompaktes Detail-JSON aus denselben 24 Gruppen mit 30 s kam
+exemplarisch auf 1,25 KiB im Median und 4,41 KiB bei p95.
+Das Maß umfasst Archiv-ID, Observer-Label, Empfangszeit, RSSI, SNR,
+Hop-Präfixe und Präfixbreite. Es ist eine lokale Serialisierung.
+
+Sechs vorhandene Tests zur Kanal- und Frame-Dekodierung sowie sieben
+synthetische Fälle mit diesen Fixtures, echter öffentlicher Leseregel
+und temporärer SQLite-Datei bestanden. Die synthetischen Erwartungen
+prüften unterschiedliche Pfade bei gleichen Bytes, inklusive
+Fenstergrenzen und ausgeschlossene Verkettung, identische Wiederholung
+bzw. verspäteten Feed, fehlenden/falschen Hash und erzwungene
+Hash-Kollision samt Versionswechsel, verborgenen Observer und Hop vor
+der Ankerbildung, mehrdeutige und nachweisliche MQTT-Dopplung sowie
+die Sortierung bei abweichender Zeit- und ID-Reihenfolge. Eine
+nachweisliche MQTT-Dopplung nutzte eine synthetische Zustell-ID.
+
+### Kontrollierte Funkreferenz
+
+Im Testkanal mit einem Sender und mindestens zwei Observern senden.
+Senderzeit, vollständige Payload und Empfang je Observer mit
+synchronisierten Uhren mitschneiden. Eine einzelne Sendung ohne und
+mit Weiterleitung erfassen. Danach je drei Paare desselben Rohframes
+mit 5, 15, 30, 45 und 90 s Abstand aussenden. Bei einem getrennten Lauf
+einen Observer-Feed um 15, 35 und 70 s verzögern und eine MQTT-Meldung
+in einer isolierten Testzuführung doppelt zustellen. Mit Senderprotokoll
+und Mitschnitten getrennte Funkaussendungen, Weiterleitungen und
+Broker-Zustellungen zuordnen und für alle vier Fenster die getrennten
+und verschmolzenen Gruppen zählen.

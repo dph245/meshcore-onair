@@ -1,5 +1,29 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 2a
+
+Stand 30.11.2026. Der lokale Prototyp unter `/mobile` zeigt Kanäle,
+Nachrichtenverläufe und exemplarische Empfangsdetails mit gekennzeichneten
+Testdaten. Chromium prüfte die Ansichten bei 360, 393 und 430 CSS-Pixeln
+im Hochformat in beiden Farbschemata sowie Touch-Navigation und den
+Erhalt der Scrollposition. Screenshots liegen für die manuelle
+Designabnahme vor. [Mobile-Spezifikation und Abnahme](docs/onair-mobile.md#designabnahme-sprint-2a)
+
+## OnAir Mobile, Sprint 1
+
+Stand 30.11.2026. Die [Mobile-Spezifikation](docs/onair-mobile.md)
+enthält verbindliche UI- und UX-Anforderungen und die Abnahme anhand
+gerenderter Smartphone-Ansichten und Touch-Bedienung.
+
+Der [Korrelationsbericht](docs/onair-mobile.md#sprint-1--korrelation)
+empfiehlt 30 Sekunden ab dem ersten sichtbaren OnAir-Empfang und
+Gruppierung nach Typ, Version und vollständiger Funk-Payload.
+20.000 Archiv-RX aus vier Zeiträumen bestätigten die Hash-Berechnung.
+Sichtbarkeit, Hash-Sonderfälle und Zeitgrenzen wurden synthetisch
+geprüft. Die indizierten Kandidatenabfragen sind vermessen.
+Kontrollierte Funkmessungen bleiben für die Bewertung byteidentischer
+Wiederholungen und verspäteter Feeds offen.
+
 ## Administrative Repeater-Verwaltung, Sprint 5
 
 Stand 28.11.2026. Die technische Abnahme auf dem lokalen

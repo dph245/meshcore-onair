@@ -28,9 +28,9 @@ from onair_repeater_policy import RepeaterPolicy
 import onair_trace_history as trace_history
 from onair_neighbors import MAX_LINK_DISTANCE_KM
 from onair_routes import route_nodes, plan_routes
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.datastructures import MutableHeaders
-from onair_assets import VersionedStaticFiles, index_response
+from onair_assets import VersionedStaticFiles, index_response, render_page
 import onair_rf_neighbor_view as rf_neighbor_view
 
 from onair_mqtt import BROKER_HOST, BROKER_PORT, create_client, noise_sample
@@ -429,6 +429,12 @@ app.mount("/static", VersionedStaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return index_response(STATIC)
+
+
+@app.get("/mobile", response_class=HTMLResponse)
+def mobile():
+    return HTMLResponse(render_page(STATIC / 'mobile' / 'index.html', STATIC),
+                        headers={'Cache-Control': 'no-cache'})
 
 
 @app.get("/api/archive")
