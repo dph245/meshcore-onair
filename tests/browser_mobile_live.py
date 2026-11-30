@@ -168,7 +168,7 @@ def exercise(browser, worker, archive):
     frame(13, saved=6, revision=1)
     connect_number(2)
     expect(badge).to_have_text('Verbinden …')
-    missed = reception(62, 'Mira: Fenster', hops='ee')
+    missed = reception(62, 'Mira: Fenster', hops='bcedbcbcee')
     put(archive, [missed])
     frame(0, saved=7, revision=1, snapshot=True)
     expect(receipts).to_have_count(3)
@@ -213,6 +213,26 @@ def exercise(browser, worker, archive):
     page.get_by_role('button', name='Kanäle').tap()
     expect(channel.locator('time')).to_have_attribute(
         'datetime', newest['received_at'].replace('+00:00', '.000Z'))
+
+    channel.tap()
+    page.locator('.message').filter(has_text='Fenster').tap()
+    entry = page.get_by_role('button', name='Topologie und Empfangszeiten')
+    entry.tap()
+    events = page.locator('.topology-timeline button')
+    expect(events).to_have_count(3)
+    events.last.tap()
+    expect(events.last).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.topology-sequence:visible')).to_contain_text(
+        'Nord → Süd → Nord → Nord → EE (unbekannt)')
+    expect(page.locator('.topology-edge.highlighted')).to_have_count(6)
+    with archive.connect() as db, db:
+        db.execute('INSERT INTO repeater_admin(public_key,ignored) VALUES(?,1)', ('ee' * 32,))
+    frame(2, saved=9, revision=2)
+    expect(events).to_have_count(2)
+    expect(page.locator('.topology-station').filter(has_text='EE')).to_have_count(0)
+    expect(page.get_by_role('button', name='Alle Pfade')).to_have_attribute('aria-pressed', 'true')
+    page.get_by_role('button', name='Zurück').tap()
+    expect(entry).to_be_focused()
     assert not errors, errors
     page.close()
 
@@ -221,6 +241,9 @@ if __name__ == '__main__':
     with (tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright,
           ThreadPoolExecutor(max_workers=1) as worker):
         archive = make_archive(folder)
+        with archive.connect() as db, db:
+            db.executemany('''INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type)
+                VALUES(?,?,0,0,0,2)''', [('bc' * 32, 'Nord'), ('ed' * 32, 'Süd')])
         put(archive, [reception(i, f'Mira: Nachrichtenarchiv {i}') for i in range(39)]
             + [reception(39, 'Mira: Fenster')])
         with (patch.object(app.state, 'archive', archive, create=True),

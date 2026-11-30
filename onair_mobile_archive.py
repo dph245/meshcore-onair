@@ -441,8 +441,8 @@ def _collect_receptions(state, seed, identity, rows, position, capacity):
     return position, False, True
 
 
-def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None):
-    """Map only hops attested by public flood receptions for this message."""
+def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None, topology=False):
+    """Project the public flood receptions of a message with or without locations."""
     state, _, seed, packet, identity, after = _detail_anchor(db, channel, ident, cursor, renew)
     if after is not None:
         raise StaleMobileCursor
@@ -479,6 +479,9 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None)
         else:
             observers[key] = dict(public_key=key, state='resolved')
 
+    if topology:
+        return _topology(rows, identities, resolved, observers, limited=not exhausted)
+
     locations = load_locations(db, (*resolved.values(), *observers.values()), position_cache)
     points, point_ids, paths = [], {}, []
 
@@ -514,3 +517,36 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None)
                 item['signal'] = [rssi, snr]
         paths.append(item)
     return dict(points=points, paths=paths, limited=not exhausted)
+
+
+def _topology(rows, identities, resolved, observers, *, limited):
+    nodes, references, paths = [], {}, []
+
+    def reference(kind, record, label):
+        key = (kind, record['public_key'])
+        if key not in references:
+            references[key] = len(nodes)
+            nodes.append(dict(kind=kind, name=label))
+        return references[key]
+
+    for ident, received, packet in rows:
+        decoded = packet['decoded']
+        path = _path(decoded) if decoded.get('route_type') in (0, 1) else None
+        hops = []
+        for token in path or ():
+            record = resolved[token]
+            prefix = token.hex().upper()
+            if record['state'] == 'resolved':
+                label = identities.nodes[record['public_key']]['name'] or prefix
+                hops.append(reference('repeater', record, label))
+            else:
+                hops.append(f"{record['state']}:{prefix}")
+        key = observer_identity(packet.get('origin_id'))
+        record = observers[key]
+        label = packet.get('origin') or identities.nodes.get(key, {}).get('name') or 'Observer unbekannt'
+        observer = reference('observer', record, label) if record['state'] == 'resolved' else None
+        item = dict(id=ident, received_at=received, hops=None if path is None else hops, observer=observer)
+        if observer is None or nodes[observer]['name'] != label:
+            item['observer_name'] = label
+        paths.append(item)
+    return dict(text=rows[0][2]['decoded']['group_text'], nodes=nodes, paths=paths, limited=limited)

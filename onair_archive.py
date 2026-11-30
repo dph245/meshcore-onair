@@ -957,7 +957,10 @@ class Archive:
         with self.connect() as db:
             return mobile_receptions(db, channel, ident, cursor, live, renew)
 
-    def mobile_propagation(self, channel, ident, cursor, renew=False):
+    def mobile_propagation(self, channel, ident, cursor, renew=False, *, topology=False):
+        if topology:
+            with self.connect() as db:
+                return mobile_propagation(db, channel, ident, cursor, renew, topology=True)
         with self._mobile_map_lock, self.connect() as db:
             return mobile_propagation(db, channel, ident, cursor, renew, position_cache=self._mobile_locations)
 

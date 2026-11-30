@@ -144,6 +144,7 @@ Kanalvorschau, Live-Aktualität und historischen Positionen.
 | 3 · Empfangsdetails | Abgeschlossen. Antippbare Nachrichten öffnen die paginierten öffentlichen Empfangsbelege. |
 | 4 · Live | Abgeschlossen. Kanalliste, Verlauf und Empfangsdetails aktualisieren sich aus dem Archiv. Reconnect, verspätete Commits, Policy-Wechsel, Wiederholungen und Scrollposition sind geprüft. |
 | 5a · Ausbreitungskarte | Abgeschlossen. Empfangspfade einer Nachricht geografisch darstellen, einzeln hervorheben und fehlende Abschnitte kennzeichnen. |
+| 5b · Topologie und Empfangszeiten | Abgeschlossen. Beobachtete Hop-Folgen logisch darstellen und Empfangspfade in der chronologischen Liste auswählen. |
 
 ### Designabnahme Sprint 2a
 
@@ -512,6 +513,56 @@ sind darin nicht enthalten.
 309 Python-Tests, die Chromium-Prüfungen für Mobile-Archiv und Mobile
 Live sowie Kartenprüfung mit Hervorheben, Zoom und Zurück/Vorwärts
 bestanden.
+
+## Sprint 5b · Topologie und Empfangszeiten
+
+Die mobile Ansicht öffnet aus den Empfangsdetails. Das scrollbare SVG
+verwendet Raute, Kreis und Quadrat für Absender, Repeater und Observer.
+Pfeile verbinden benachbarte Stationen der beobachteten Folge. Eine dickere
+Linie kennzeichnet mehrere Empfänge mit derselben Teilstrecke. Unbekannte und
+mehrdeutige Präfixe bleiben je Vorkommen eigene gestrichelte Knoten.
+Ein Tipp auf einen Empfang hebt seinen Pfad hervor und zeigt die vollständige
+Hop-Folge einschließlich Wiederholungen. „Alle Pfade“ setzt die Auswahl
+zurück. Die Liste sortiert nach OnAir-Empfangszeit und bei Gleichstand nach
+Archiv-ID. Der erste sichtbare Empfang liegt bei `+0 s`. Bei fehlender
+oder nicht als Empfangspfad interpretierbarer Folge erscheint nur das
+Empfangsereignis ohne verbundene Teilstrecke.
+
+`GET /api/archive/messages/{id}/propagation?channel=…&cursor=…&topology=true`
+verwendet Anker, Archivstand und zentrale öffentliche Leseregel aus Sprint 5a.
+Die Projektion enthält lokale Referenzen, Rollen, Anzeigenamen, Hop-Folgen
+und OnAir-Empfangszeiten. Eine Policy-Revision verwirft die offene Auswahl
+und lädt die öffentliche Ansicht erneut. Die Suche umfasst höchstens 128
+öffentliche Empfänge und 2.000 Kandidaten. Die Oberfläche kennzeichnet
+begrenzte Ergebnisse und zeigt die Empfangszahl als Untergrenze.
+
+### Messung und Abnahme
+
+Schreibgeschützte Archivstichprobe bis ID 2.774.431. Aus höchstens drei
+Listenseiten je konfiguriertem Kanal wurden 48 Gruppen mit mehreren
+Pfadfolgen gewählt, davon 24 mit besonders vielen Empfängen. Je Gruppe
+wurden drei Abfragen einschließlich kompakter UTF-8-JSON-Serialisierung
+gemessen.
+
+| Messgröße | Median / p95 / Maximum |
+| --- | ---: |
+| Projektion mit Serialisierung | 6,83 / 7,64 / 11,22 ms |
+| JSON ohne Header und Kompression | 3.972 / 5.125 / 5.489 B |
+
+Sechs Smartphone-Aufnahmen in Chromium bei 360 × 780, 393 × 852 und
+430 × 932 CSS-Pixeln in beiden Farbschemata. Die drei Archivgruppen
+(621.178, 2.749.120 und 2.767.526) enthielten 8–37 Empfänge, bis zu
+18 Hops je Pfad, 14–126 SVG-Knoten und 16–184 gerichtete Teilstrecken.
+Vom Antippen bis zu zwei Frames nach Aufbau meldete Chromium
+3,84–25,52 ms Layout, 1,28–5,02 ms Stilberechnung und 1,27–4,51 ms
+JavaScript. Beim Hervorheben lag keine dieser drei Messgrößen über 3,27 ms.
+Die Werte stammen aus Smartphone-Emulation am lokalen Rechner.
+
+310 Python-Tests sowie die Chromium-Prüfungen für Mobile-Archiv und Mobile
+Live bestanden. Geprüft wurden gemeinsame Teilstrecken, Schleifen und
+Selbstschleifen, getrennte mehrdeutige Präfixe, fehlende Pfade, unvollständige
+Ergebnisse, Antippen, Wischen, Browser-Historie und Policy-Wechsel bei
+ausgewähltem Pfad.
 
 ## Prüfung in Sprint 0
 

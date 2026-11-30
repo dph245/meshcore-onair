@@ -130,6 +130,59 @@ class MobileArchiveTests(unittest.TestCase):
         self.assertEqual(asyncio.run(request(app, url))[0], 409)
         self.assertEqual(asyncio.run(request(app, url + '&renew=true'))[0], 409)
 
+    def test_logical_topology_preserves_observations_without_claiming_unknown_identities(self):
+        first, second = 'ab01' + '00' * 30, 'cd01' + '00' * 30
+        with self.archive.connect() as db, db:
+            db.executemany('''INSERT INTO nodes(public_key,name,advert_time,first_seen,last_seen,node_type)
+                VALUES(?,?,0,0,0,2)''', [
+                (first, 'Erster'), (second, 'Zweiter'),
+                ('e100' + '00' * 30, 'Nord'), ('e101' + '00' * 30, 'Süd'),
+            ])
+        observer = '11' * 32
+        loop = 'abcdababe1ffe1'
+        ids = put(self.archive, [
+            reception(0, hops='aa', observer=observer),
+            dict(reception(1, hops=loop, observer=observer), source_at=BASE - 60),
+            reception(1, hops='ab01cd01', size=2, observer=observer),
+            reception(2, hops=loop, observer=observer),
+            reception(3, observer=observer),
+            reception(4, missing_path=True, observer=observer),
+            dict(reception(5, observer='legacy-id'), origin='Legacy'),
+        ])
+        ignored(self.archive)
+        anchor = self.page()['items'][0]
+        self.assertEqual(anchor['id'], ids[1])
+        self.enterContext(patch.object(app.state, 'archive', self.archive, create=True))
+        url = f"/api/archive/messages/{ids[1]}/propagation?" + urlencode(
+            dict(channel='Public', cursor=anchor['detail_cursor'], topology='true'))
+        with patch.object(mobile, 'load_locations', side_effect=AssertionError('Geografische Abfrage')):
+            code, headers, body = asyncio.run(request(app, url))
+        self.assertEqual((code, headers['cache-control']), (200, 'no-store'))
+        result = json.loads(body)
+        self.assertEqual(set(result), {'text', 'nodes', 'paths', 'limited'})
+        self.assertFalse(result['limited'])
+        paths = result['paths']
+        self.assertEqual([path['id'] for path in paths], ids[1:])
+        self.assertEqual([path['received_at'] - BASE for path in paths], [1, 1, 2, 3, 4, 5])
+        a, b = paths[1]['hops']
+        self.assertEqual(paths[0]['hops'], [a, b, a, a, 'ambiguous:E1', 'unknown:FF', 'ambiguous:E1'])
+        self.assertEqual(paths[2]['hops'], paths[0]['hops'])
+        self.assertEqual(paths[3]['hops'], [])
+        self.assertIsNone(paths[4]['hops'])
+        self.assertEqual({path['observer'] for path in paths[:-1]}, {paths[0]['observer']})
+        self.assertIsNone(paths[-1]['observer'])
+        self.assertEqual(paths[-1]['observer_name'], 'Legacy')
+        self.assertTrue(all(field.encode() not in body for field in (first, second, observer, HIDDEN, 'legacy-id')))
+
+        with patch.object(mobile, 'MAP_LIMIT', 2):
+            capped = json.loads(asyncio.run(request(app, url))[2])
+        self.assertTrue(capped['limited'])
+        self.assertEqual([path['id'] for path in capped['paths']], ids[1:3])
+        with self.archive.connect() as db, db:
+            db.execute('INSERT INTO repeater_admin(public_key,ignored) VALUES(?,1)', (first,))
+        self.assertEqual(asyncio.run(request(app, url))[0], 409)
+        self.assertEqual(asyncio.run(request(app, url + '&renew=true'))[0], 409)
+
     def test_live_refreshes_old_anchors_and_keeps_detail_paging_at_its_snapshot(self):
         ids = put(self.archive, [reception(0, observer='11' * 32), reception(1), reception(2),
                                  reception(3, 'Andere Nachricht')])

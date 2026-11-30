@@ -151,6 +151,24 @@ def exercise(browser, worker, width, height, scheme):
     expect(receipts).to_have_count(8)
     assert abs(screen.evaluate('s => s.scrollTop') - detail_scroll) <= 1
 
+    topology = page.get_by_role('button', name='Topologie und Empfangszeiten')
+    topology.tap()
+    events = page.locator('.topology-timeline button')
+    expect(events).to_have_count(5)
+    expect(page.get_by_text('Unvollständig · Empfangssuche begrenzt')).to_be_visible()
+    expect(events.first.locator('time')).to_have_text('+0 s')
+    expect(events.nth(1).locator('time')).to_have_text('+1,125 s')
+    expect(page.locator('.topology-station.unresolved').filter(has_text='mehrdeutig')).to_have_count(2)
+    events.nth(1).tap()
+    expect(page.locator('.topology-edge.highlighted')).to_have_count(4)
+    expect(page.locator('.topology-sequence:visible')).to_have_text(
+        'Mira → BC (mehrdeutig) → FF (unbekannt) → BC (mehrdeutig) → Nord')
+    events.nth(3).tap()
+    expect(page.locator('.topology-edge.highlighted')).to_have_count(0)
+    assert screen.evaluate('s => s.scrollWidth <= s.clientWidth')
+    page.get_by_role('button', name='Zurück').tap()
+    expect(topology).to_be_focused()
+
     page.set_viewport_size(dict(width=width, height=500))
     page.get_by_role('button', name='Helle Ansicht aktivieren' if scheme == 'dark'
                      else 'Dunkle Ansicht aktivieren').tap()
@@ -161,7 +179,8 @@ def exercise(browser, worker, width, height, scheme):
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/mobile.css',
-                    '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions'}
+                    '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
+                    '/api/archive/messages/55/propagation'}
     assert not errors, errors
     page.close()
 
@@ -185,6 +204,7 @@ if __name__ == '__main__':
             + [direct, forwarded, resolved] + [reception(i, text, missing_path=True) for i in range(67, 72)])
         with (patch.object(app.state, 'archive', archive, create=True),
               patch.object(mobile, 'DETAIL_LIMIT', 4),
+              patch.object(mobile, 'MAP_LIMIT', 5),
               patch('onair_channels.CHANNELS', {'Public': PUBLIC_KEY, '#Leer': PUBLIC_KEY})):
             browser = playwright.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                                   args=['--no-sandbox', '--disable-dev-shm-usage'])

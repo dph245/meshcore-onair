@@ -1,5 +1,13 @@
 # Projektstand
 
+## OnAir Mobile, Sprint 5b
+
+Stand 30.11.2026. Die Empfangsdetails öffnen eine logische SVG-Topologie
+mit antippbaren Pfaden und einer Zeitleiste ab dem ersten sichtbaren
+OnAir-Empfang. Archivstichprobe und Chromium-Abnahme decken bis zu 18 Hops
+und 37 Empfänge ab.
+[Darstellung, Leseregel und Messung](docs/onair-mobile.md#sprint-5b--topologie-und-empfangszeiten).
+
 ## OnAir Mobile, Sprint 5a
 
 Stand 30.11.2026. Die Empfangsdetails öffnen eine Leaflet-Karte mit den

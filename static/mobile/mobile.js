@@ -372,6 +372,11 @@
         history.pushState({ channel, message, propagation: true }, '');
         render(channel, message, null, true);
       }, 'propagation-entry'),
+      action('Topologie und Empfangszeiten', () => {
+        const { channel, message } = current;
+        history.pushState({ channel, message, propagation: 'topology' }, '');
+        render(channel, message, null, 'topology');
+      }, 'propagation-entry topology-entry'),
       node('div', 'reception-intro', node('h2', 'reception-title', 'Observer-Empfänge'),
         node('p', '', 'RSSI und SNR gelten für die zuletzt empfangene Funkstrecke.')),
       view.receptions, view.paging);
@@ -426,7 +431,7 @@
         detailPaging(view);
         screen.replaceChildren(section);
         screen.scrollTop = scroll;
-        if (view.returnFromMap) section.querySelector('.propagation-entry').focus({ preventScroll: true });
+        if (view.returnFromMap) focusPropagationEntry(view);
         return;
       }
       if (!more) {
@@ -444,7 +449,7 @@
       detailPaging(view);
       restore();
       if (!more && view.restore?.detail != null) screen.scrollTop = view.restore.detail;
-      if (!more && view.returnFromMap) view.section.querySelector('.propagation-entry').focus({ preventScroll: true });
+      if (!more && view.returnFromMap) focusPropagationEntry(view);
       view.restore = null;
     } catch (error) {
       if (view !== current || detail !== view.detail) return;
@@ -479,6 +484,11 @@
     if (!token) return false;
     showPropagation(view, token, renew);
     return true;
+  }
+
+  function focusPropagationEntry(view) {
+    const selector = view.returnFromMap === 'topology' ? '.topology-entry' : '.propagation-entry';
+    view.section.querySelector(selector).focus({ preventScroll: true });
   }
 
   function loadLeaflet() {
@@ -606,15 +616,190 @@
     select(null);
   }
 
+  function svgNode(tag, attributes, ...children) {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    element.append(...children);
+    return element;
+  }
+
+  function topologyEdge(a, b) {
+    if (a === b) {
+      return `M ${a.x + 7} ${a.y - 4} c 28 -36 -42 -36 -14 0`;
+    }
+    if (a.x === b.x) {
+      const side = b.y > a.y ? 1 : -1;
+      return `M ${a.x + side * 9} ${a.y} C ${a.x + side * 34} ${a.y},
+        ${b.x + side * 34} ${b.y}, ${b.x + side * 10} ${b.y}`;
+    }
+    const direction = Math.sign(b.x - a.x);
+    const start = a.x + direction * 9, end = b.x - direction * 10;
+    const mid = (start + end) / 2;
+    const bend = direction < 0 ? 35 : 0;
+    return `M ${start} ${a.y} C ${mid} ${a.y - bend}, ${mid} ${b.y - bend}, ${end} ${b.y}`;
+  }
+
+  function drawTopology(result) {
+    const { paths, limited } = result;
+    const sender = { kind: 'sender', name: messageContent(result).sender || 'Absender unbekannt', depth: 0 };
+    const nodes = [sender, ...result.nodes];
+    const edges = new Map();
+    const routes = paths.map(path => {
+      const observer = result.nodes[path.observer] ?? {
+        kind: 'observer', name: path.observer_name, unresolved: true,
+      };
+      if (observer.unresolved) nodes.push(observer);
+      observer.depth = Math.max(observer.depth ?? 1, (path.hops?.length ?? 0) + 1);
+      if (path.hops === null) return { path, observer, chain: [observer], links: [] };
+      const hops = path.hops.map((ref, index) => {
+        let hop = result.nodes[ref];
+        if (!hop) {
+          const [state, prefix] = ref.split(':');
+          hop = { kind: 'repeater', name: prefix, unresolved: true,
+            issue: state === 'unknown' ? 'unbekannt' : 'mehrdeutig' };
+          nodes.push(hop);
+        }
+        hop.depth = Math.min(hop.depth ?? Infinity, index + 1);
+        return hop;
+      });
+      const chain = [sender, ...hops, observer];
+      return { path, observer, chain, links: [] };
+    });
+    const columns = [];
+    nodes.forEach((station, index) => {
+      station.index = index;
+      (columns[station.depth] ??= []).push(station);
+    });
+    for (const route of routes) {
+      for (let index = 1; index < route.chain.length; index++) {
+        const [a, b] = [route.chain[index - 1], route.chain[index]];
+        const key = a.index + '/' + b.index;
+        if (!edges.has(key)) edges.set(key, { a, b, count: 0 });
+        const edge = edges.get(key);
+        if (!route.links.includes(edge)) {
+          edge.count++;
+          route.links.push(edge);
+        }
+      }
+    }
+
+    const width = Math.max(screen.clientWidth, columns.length * 92);
+    const rows = Math.max(...columns.filter(Boolean).map(column => column.length));
+    const height = Math.max(124, 47 + rows * 50);
+    const diagram = svgNode('svg', { width, height, role: 'img',
+      'aria-label': 'Logische Topologie der beobachteten Empfangspfade' });
+    const definitions = svgNode('defs', {}, ...['route', 'active'].map(kind =>
+      svgNode('marker', { id: 'topology-arrow-' + kind, viewBox: '0 0 8 8', refX: 7, refY: 4,
+        markerUnits: 'userSpaceOnUse', markerWidth: 8, markerHeight: 8, orient: 'auto' },
+      svgNode('path', { d: 'M 0 0 L 8 4 L 0 8 Z', class: 'topology-arrow-' + kind }))));
+    diagram.append(definitions);
+    columns.forEach((column, depth) => column.forEach((station, row) => {
+      station.x = (depth + .5) * width / columns.length;
+      station.y = 40 + row * 50 + (Math.min(4, rows) - Math.min(4, column.length)) * 18;
+    }));
+    for (const edge of edges.values()) {
+      edge.element = svgNode('path', { class: 'topology-edge', d: topologyEdge(edge.a, edge.b),
+        'stroke-width': edge.count > 1 ? 3 : 1.5, 'data-receptions': edge.count },
+      svgNode('title', {}, `${edge.a.name} → ${edge.b.name} · ${edge.count} ${edge.count === 1 ? 'Empfang' : 'Empfänge'}`));
+      diagram.append(edge.element);
+    }
+    const stations = svgNode('g', {});
+    for (const station of nodes) {
+      const { kind, name, issue, unresolved, x, y } = station;
+      const label = [...name];
+      const short = label.length > 11 ? label.slice(0, 10).join('') + '…' : name;
+      const symbol = kind === 'sender' ? svgNode('path', { d: 'M 0 -9 L 9 0 L 0 9 L -9 0 Z' })
+        : kind === 'observer' ? svgNode('rect', { x: -7, y: -7, width: 14, height: 14, rx: 2 })
+          : svgNode('circle', { r: 7 });
+      station.element = svgNode('g', { class: `topology-station ${kind}${unresolved ? ' unresolved' : ''}`,
+        transform: `translate(${x},${y})` }, svgNode('title', {}, issue ? `${name} · ${issue}` : name),
+      symbol, svgNode('text', { y: 22 }, short));
+      if (issue) station.element.append(svgNode('text', { y: 35, class: 'topology-issue' }, issue));
+      stations.append(station.element);
+    }
+    diagram.append(stations);
+
+    const viewport = node('div', 'topology-viewport', diagram);
+    viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-label', 'Topologiediagramm, horizontal und vertikal scrollbar');
+    const all = action('Alle Pfade', () => select(null), 'propagation-all');
+    const legend = node('div', 'propagation-legend',
+      node('span', 'propagation-key sender', 'Absender'),
+      node('span', 'propagation-key repeater', 'Repeater'),
+      node('span', 'propagation-key observer', 'Observer'),
+      node('span', 'propagation-key unresolved', 'Ungeklärt'));
+    const intro = node('div', 'propagation-intro topology-intro', legend,
+      node('p', '', 'Pfeile zeigen die Hop-Reihenfolge.'
+        + (width > screen.clientWidth || rows > 4 ? ' Für weitere Stationen wischen.' : '')), all);
+    const first = new Date(paths[0].received_at * 1000);
+    const start = node('time', '', receptionFormat.format(first));
+    start.dateTime = first.toISOString();
+    const timeline = node('ol', 'propagation-paths topology-timeline');
+    timeline.tabIndex = 0;
+    timeline.setAttribute('aria-label', 'Empfänge in chronologischer Reihenfolge');
+    const heading = node('div', 'topology-time-heading',
+      node('h2', '', 'Empfangszeitverlauf'),
+      node('span', '', counter(paths.length, !limited, 'Empfang', 'Empfänge')),
+      node('p', '', 'Erster sichtbarer OnAir-Empfang ', start));
+    if (limited) heading.append(status('Unvollständig · Empfangssuche begrenzt'));
+    const section = node('section', 'propagation topology', node('div', 'topology-graph', intro, viewport),
+      node('section', 'propagation-controls', heading, timeline));
+
+    let selected = null;
+    function highlight(route, active) {
+      route.button.setAttribute('aria-pressed', active);
+      route.sequence.hidden = !active;
+      for (const station of route.chain) station.element.classList.toggle('highlighted', active);
+      for (const edge of route.links) {
+        edge.element.classList.toggle('highlighted', active);
+        if (active) diagram.insertBefore(edge.element, stations);
+      }
+    }
+    function select(route) {
+      if (selected) highlight(selected, false);
+      selected = route;
+      diagram.classList.toggle('path-selected', route !== null);
+      all.setAttribute('aria-pressed', route === null);
+      if (route) highlight(route, true);
+    }
+
+    for (const route of routes) {
+      const { path, observer, chain } = route;
+      const label = path.observer_name ?? observer.name;
+      const hops = path.hops === null ? 'Pfad unbekannt' : !path.hops.length ? 'Direktempfang'
+        : `${path.hops.length} ${path.hops.length === 1 ? 'Hop' : 'Hops'}`;
+      const offset = node('time', 'reception-offset',
+        `+${numberFormat.format(path.received_at - paths[0].received_at)} s`);
+      offset.dateTime = new Date(path.received_at * 1000).toISOString();
+      const button = route.button = action('', () => select(route === selected ? null : route), 'propagation-path');
+      button.setAttribute('aria-pressed', 'false');
+      button.append(node('span', 'propagation-path-heading', node('strong', '', label), offset),
+        node('span', '', hops + (observer.unresolved ? ' · Observer ungeklärt' : '')));
+      const sequence = route.sequence = node('p', 'topology-sequence', path.hops === null ? 'Nur der Empfang ist belegt.'
+        : chain.map(station => station.issue ? `${station.name} (${station.issue})`
+          : station === observer ? label : station.name).join(' → '));
+      sequence.hidden = true;
+      timeline.append(node('li', '', button, sequence));
+    }
+    select(null);
+    screen.replaceChildren(section);
+    screen.scrollTop = 0;
+  }
+
   async function showPropagation(view, token, renew) {
     view.mapToken = token;
-    screen.replaceChildren(status('Ausbreitungskarte wird geladen …'));
+    const topology = view.propagation === 'topology';
+    screen.replaceChildren(status(topology ? 'Topologie wird geladen …' : 'Ausbreitungskarte wird geladen …'));
     try {
       const params = new URLSearchParams({ channel: view.channel, cursor: token });
       if (renew) params.set('renew', 'true');
+      if (topology) params.set('topology', 'true');
       const result = await request(`/api/archive/messages/${view.message}/propagation?${params}`, view);
-      if (result.points.length) await loadLeaflet();
-      if (view === current) drawPropagation(view, result);
+      if (!topology && result.points.length) await loadLeaflet();
+      if (view !== current) return;
+      if (topology) drawTopology(result);
+      else drawPropagation(view, result);
     } catch (error) {
       if (view !== current) return;
       view.map?.remove();
@@ -622,7 +807,8 @@
       if (error.status === 409) {
         if (view.restore) missingDetail(view);
         else invalidate();
-      } else screen.replaceChildren(notice('Ausbreitungskarte konnte nicht geladen werden.',
+      } else screen.replaceChildren(notice(topology ? 'Topologie konnte nicht geladen werden.'
+        : 'Ausbreitungskarte konnte nicht geladen werden.',
         () => showPropagation(view, token, renew)));
     }
   }
@@ -665,7 +851,7 @@
     newMessages.hidden = true;
     back.hidden = title.hidden = !channel;
     brand.hidden = Boolean(channel);
-    title.textContent = propagation ? 'Ausbreitungskarte' : message ? 'Empfangsdetails'
+    title.textContent = propagation === 'topology' ? 'Topologie' : propagation ? 'Ausbreitungskarte' : message ? 'Empfangsdetails'
       : channel && !channel.startsWith('#') ? `# ${channel}` : channel || '';
     channelsTab.setAttribute('aria-current', channel ? 'location' : 'page');
 
