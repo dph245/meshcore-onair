@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from onair_archive import Archive
+from onair_admin_repeaters import DEFAULT_SETTINGS, save
 from onair_channels import PUBLIC_KEY
 import onair_mobile_archive as mobile
 from onair_mqtt import build_packet
@@ -71,6 +72,32 @@ class MobileArchiveTests(unittest.TestCase):
 
     def page(self, cursor=None):
         return self.archive.mobile_messages('Public', cursor)
+
+    def test_ignored_collision_partner_does_not_hide_flood_reception(self):
+        token = HIDDEN[:6]
+        active = token + 'b' * 58
+        older, route, _ = put(self.archive, [
+            reception(0, hops=token, size=3),
+            reception(1, hops=token, size=3),
+            reception(2, hops=token, size=3, observer=HIDDEN),
+        ])
+        ignored(self.archive)
+        self.assertEqual(self.page()['items'], [])
+        with self.archive.connect() as db, db, patch('onair_admin_repeaters.time.time', return_value=BASE + 1):
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('INSERT INTO manual_nodes VALUES (?,?,52,10,?,0,0)', (active, 'Aktiv', 'Test'))
+            db.execute('INSERT INTO manual_nodes VALUES (?,?,52,10,?,0,0)', (HIDDEN, 'Alt', 'Test'))
+            db.execute('DELETE FROM repeater_admin WHERE public_key=?', (HIDDEN,))
+            save(db, HIDDEN, dict(DEFAULT_SETTINGS, ignored=True), 'test', None)
+        item, = self.page()['items']
+        self.assertEqual(item['id'], older)
+        detail = self.archive.mobile_receptions('Public', older, item['detail_cursor'])
+        self.assertEqual([row['id'] for row in detail['items']], [older, route])
+        self.assertEqual(detail['items'][0]['ambiguous_hops'], [token])
+        self.assertNotIn('ambiguous_hops', detail['items'][1])
+        self.assertEqual(detail['hops'][token], dict(state='resolved', name='Aktiv'))
+        topology = self.archive.mobile_propagation('Public', older, item['detail_cursor'], topology=True)
+        self.assertEqual([path['hops'] for path in topology['paths']], [[f'ambiguous:{token.upper()}'], [0]])
 
     def test_propagation_maps_only_public_adjacent_hops_at_reception_time(self):
         a, b, observer = 'ab12' + '00' * 30, 'bc12' + '00' * 30, 'dd' * 32

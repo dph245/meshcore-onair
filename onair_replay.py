@@ -27,6 +27,8 @@ def compact_packet(packet, received):
     result['decoded'] = {key: decoded.get(key) for key in (
         'route_type', 'payload_type', 'payload_ver', 'payload_hex',
         'transport_code', 'hops', 'advert_status')}
+    if decoded.get('ambiguous_hops'):
+        result['decoded']['ambiguous_hops'] = decoded['ambiguous_hops']
     advert = decoded.get('advert')
     if isinstance(advert, dict):
         result['decoded']['advert'] = {key: advert.get(key) for key in (
@@ -92,7 +94,7 @@ def replay_response(connect):
             nodes.append(node)
         tokens = [charge(row[0]) for row in db.execute('''SELECT token FROM repeater_receptions
             UNION SELECT source FROM repeater_pairs UNION SELECT target FROM repeater_pairs''')
-                  if not policy.has_ignored_prefix(row[0])]
+                  if policy.flood_hop_visible(row[0], end)]
         manual = [dict(public_key=row[0]) for row in db.execute('SELECT public_key FROM manual_nodes')]
         visibility = MapVisibility(identities, manual, policy=policy)
         position_keys = policy.public_keys(n['public_key'] for n in nodes

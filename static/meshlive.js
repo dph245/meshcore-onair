@@ -165,12 +165,13 @@ class MeshLiveModel {
     const d = packet.decoded || {};
     if (packet.direction !== 'rx' || ![0, 1].includes(d.route_type) || d.payload_type === 9 || !Array.isArray(d.hops)) return [];
     const edges = [];
+    const resolveHop = token => d.ambiguous_hops?.includes(token) ? undefined : this.resolve(token);
     // Resolve adjacent ORIGINAL entries: never filter out a gap before pairing.
     for (let i = 1; i < d.hops.length; i++) {
-      edges.push({source: this.resolve(d.hops[i - 1]), target: this.resolve(d.hops[i]), reconstructed: true});
+      edges.push({source: resolveHop(d.hops[i - 1]), target: resolveHop(d.hops[i]), reconstructed: true});
     }
     const advert = d.advert;
-    const sender = d.hops.length ? this.resolve(d.hops[d.hops.length - 1]) :
+    const sender = d.hops.length ? resolveHop(d.hops[d.hops.length - 1]) :
       advert?.signature_status === 'Gültig' && !d.advert_status ? this.resolve(advert.public_key) : undefined;
     const observer = typeof packet.origin_id === 'string' ? packet.origin_id.toLowerCase() : '';
     edges.push({source: sender, target: this.nodes.has(observer) || this.manualNodes.has(observer) ? observer : undefined, observed: true});

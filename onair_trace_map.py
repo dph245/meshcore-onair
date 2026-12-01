@@ -48,8 +48,8 @@ def detail(db, identity, *, position_cache=None):
     policy = registered_policy(db)
     if not policy.packet_visible(packet):
         return None
-    identities = Identities(db, policy=policy)
-    names = {key: node['name'] for key, node in identities.nodes.items()}
+    identities = Identities(db, policy=policy, public_routes=True)
+    names = {key: identities.nodes[key]['name'] for key in identities.keys}
     sessions, _, _ = trace_sessions([(row_id, received, packet)], names)
     if not sessions:
         return None
@@ -80,7 +80,8 @@ def grouped_snapshot(db, start, end, first='', last='', hops=None, *, policy=Non
     rows = db.execute(f"""SELECT id,received,packet_json FROM packets
         WHERE kind='TRACE' AND received>=? AND received<? {visible}
         ORDER BY id DESC LIMIT 5001""", (start, end)).fetchall()
-    names = dict(db.execute('SELECT public_key,name FROM nodes'))
+    names = {key: name for key, name in db.execute('SELECT public_key,name FROM nodes')
+             if not policy.is_ignored(key)}
     sessions, _, ignored = trace_sessions(
         [(identity, stamp, json.loads(raw)) for identity, stamp, raw in rows[:5000]], names, include_packets=True)
     items = []

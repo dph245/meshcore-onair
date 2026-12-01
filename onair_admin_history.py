@@ -139,7 +139,7 @@ def trace_impact(db, key, settings, *, position_cache=None):
     if not index_ready(db) or not trace_history.status(db)['done']:
         raise TraceIndexPending('TRACE-Index wird aufgebaut. Bitte kurz darauf erneut prüfen.')
     before = RepeaterPolicy(db)
-    after = before.with_settings(key, settings)
+    after = before.with_settings(key, settings, db)
     result = dict(measurements=0, measurements_shown=0, measurements_hidden=0,
                   samples_mapped=0, samples_unmapped=0, samples_moved=0)
     ids = 'SELECT DISTINCT measurement_id FROM trace_repeater_ref WHERE token IN (?,?,?,?,?)'
@@ -148,14 +148,17 @@ def trace_impact(db, key, settings, *, position_cache=None):
         FROM ({ids}) i JOIN trace_measurement m ON m.id=i.measurement_id ORDER BY m.id''', tokens).fetchall()
     if not rows:
         return result, fingerprint([])
-    identities = trace_history.Identities(db)
+    old_identities = trace_history.Identities(db, policy=before, public_routes=True)
+    new_identities = trace_history.Identities(db, policy=after, public_routes=True)
     routes = {ident: trace_history.route_tokens(route, width) for ident, route, width in rows}
     observers = defaultdict(list)
-    for ident, packet, stamp, observer, count, duplicate in db.execute(f'''SELECT
-        o.measurement_id,o.packet_id,o.event_at,o.observer_id,o.snr_count,o.duplicate_of
+    received_at = {}
+    for ident, packet, stamp, observer, count, duplicate, received in db.execute(f'''SELECT
+        o.measurement_id,o.packet_id,o.event_at,o.observer_id,o.snr_count,o.duplicate_of,o.received
         FROM ({ids}) i JOIN trace_observation o USING(measurement_id)
         ORDER BY o.measurement_id,o.packet_id''', tokens):
         observers[ident].append((packet, stamp, observer, count, duplicate))
+        received_at[ident] = min(received, received_at.get(ident, received))
     samples = defaultdict(list)
     for ident, hop, left, right, stamp in db.execute(f'''SELECT s.measurement_id,s.hop,s.source,s.target,s.event_at
         FROM ({ids}) i JOIN trace_sample s USING(measurement_id)
@@ -167,23 +170,23 @@ def trace_impact(db, key, settings, *, position_cache=None):
     for ident, route in routes.items():
         receptions = observers[ident]
         source_ids = [observer for _, _, observer, _, _ in receptions]
-        is_visible = trace_history.measurement_visible(before, route, source_ids)
-        will_show = trace_history.measurement_visible(after, route, source_ids)
+        is_visible = trace_history.measurement_visible(before, route, source_ids, received=received_at.get(ident))
+        will_show = trace_history.measurement_visible(after, route, source_ids, received=received_at.get(ident))
         if not (is_visible or will_show):
             continue
         hops = [(hop, token) for hop, token in enumerate(route)
-                if identities.resolve(token)['public_key'] == key] if is_visible and will_show else []
+                if old_identities.resolve(token) != new_identities.resolve(token)
+                or old_identities.resolve(token)['public_key'] == key] if is_visible and will_show else []
         if is_visible == will_show and not hops:
             continue
         relevant.append((ident, is_visible, will_show, hops))
         location_tokens.update(token for _, token in hops)
         for _, left, right, _ in samples[ident]:
-            a, b = identities.resolve(left), identities.resolve(right)
-            if a['state'] == b['state'] == 'resolved' and a['public_key'] != b['public_key']:
-                location_tokens.update((left, right))
+            location_tokens.update((left, right))
 
-    locations = trace_history.load_locations(db, (identities.resolve(token) for token in location_tokens),
-                                             position_cache, include_non_repeaters=True)
+    locations = trace_history.load_locations(db, (identities.resolve(token)
+        for token in location_tokens for identities in (old_identities, new_identities)),
+        position_cache, include_non_repeaters=True)
     witness = []
     for ident, is_visible, will_show, hops in relevant:
         receptions = observers[ident]
@@ -191,8 +194,8 @@ def trace_impact(db, key, settings, *, position_cache=None):
         result['measurements_hidden'] += is_visible and not will_show
         sample_changes = []
         for hop, left, right, stamp in samples[ident]:
-            old = trace_history.visible_link(identities, locations, left, right, stamp, before)[1] if is_visible else None
-            new = trace_history.visible_link(identities, locations, left, right, stamp, after)[1] if will_show else None
+            old = trace_history.visible_link(old_identities, locations, left, right, stamp, before)[1] if is_visible else None
+            new = trace_history.visible_link(new_identities, locations, left, right, stamp, after)[1] if will_show else None
             if old == new:
                 continue
             sample_changes.append((hop, stamp, old, new))
@@ -206,7 +209,6 @@ def trace_impact(db, key, settings, *, position_cache=None):
         if hops:
             sample_times = {hop: stamp for hop, _, _, stamp in samples[ident]}
             for hop, token in hops:
-                node = identities.resolve(token)
                 # The single-reception comparison falls back to the reception event when the
                 # route contains a hop without a projected SNR sample.
                 times = set()
@@ -220,8 +222,8 @@ def trace_impact(db, key, settings, *, position_cache=None):
                     if canonical is not None:
                         times.add(canonical)
                 for stamp in sorted(times):
-                    old = trace_history.locate(node, locations, stamp, before)
-                    new = trace_history.locate(node, locations, stamp, after)
+                    old = trace_history.locate(old_identities.resolve(token), locations, stamp, before)
+                    new = trace_history.locate(new_identities.resolve(token), locations, stamp, after)
                     if old != new:
                         details.append((hop, stamp, old, new))
         if is_visible != will_show or sample_changes or details:

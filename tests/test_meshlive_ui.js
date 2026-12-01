@@ -23,6 +23,13 @@ function packet(hops = ['aabb', 'bbcc'], extra = {}, decoded = {}) {
 function ingest(m, p, at = 0, animate = true) { m.learn(p); m.ingest(p, at, now, animate); }
 
 {
+  const m = model();
+  ingest(m, packet(['aabb', 'bbcc'], {}, {ambiguous_hops: ['aabb']}));
+  assert(m.active.length === 1 && m.active[0].source === B && m.active[0].target === O,
+    'Historical ambiguity leaves a gap while the observed last hop remains visible');
+}
+
+{
   const m = model(), p = packet();
   const original = JSON.stringify(p);
   ingest(m, p);

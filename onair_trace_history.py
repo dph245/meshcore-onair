@@ -224,13 +224,15 @@ def _observations(db, selection, args):
 
 
 class Identities:
-    def __init__(self, db, *, policy=None):
+    def __init__(self, db, *, policy=None, public_routes=False):
         nodes = [dict(public_key=key, name=name, node_type=kind)
                  for key, name, kind in db.execute('SELECT public_key,name,node_type FROM nodes')]
         manual = [dict(public_key=key, name=name, node_type=2)
                   for key, name in db.execute('SELECT public_key,name FROM manual_nodes')]
         self.nodes = {node['public_key'].lower(): node for node in manual + nodes}
-        self.keys = sorted(self.nodes)
+        # Public TRACE routes have already passed the reception-time check.
+        self.keys = sorted(key for key in self.nodes
+                           if not public_routes or policy is None or not policy.is_ignored(key))
         self.visibility = MapVisibility(nodes, manual, policy=policy)
         self.cache = {}
 
@@ -273,8 +275,8 @@ def route_tokens(route, width):
     return [route[offset:offset + width] for offset in range(0, len(route), width)]
 
 
-def measurement_visible(policy, tokens, observers=()):
-    return (policy.visible_route(token.hex() for token in tokens)
+def measurement_visible(policy, tokens, observers=(), *, received=None):
+    return (policy.visible_route((token.hex() for token in tokens), received)
             and not any(policy.is_ignored(observer) for observer in observers))
 
 
@@ -318,17 +320,21 @@ def _blocked_measurements(db, start, end, policy):
     if not policy.has_ignored:
         return '[]'
     if policy.revision and db.execute('SELECT done FROM trace_repeater_backfill').fetchone()[0]:
+        db.create_function('onair_trace_token_visible', 2, policy.route_token_visible, deterministic=True)
         blocked = db.execute('''SELECT DISTINCT r.measurement_id FROM trace_repeater_ref r
             JOIN trace_measurement m ON m.id=r.measurement_id
             WHERE r.token IN (SELECT value FROM json_each(?)) AND m.first_at<? AND m.last_at>=?
+            AND NOT onair_trace_token_visible(r.token, (SELECT MIN(received) FROM trace_observation
+                                                        WHERE measurement_id=m.id))
             ORDER BY r.measurement_id''', (json.dumps(policy.ignored_trace_tokens()), end, start))
         return json.dumps([row[0] for row in blocked])
-    blocked = [ident for ident, route, size, private_observer in db.execute('''SELECT m.id,m.route,m.hash_bytes,
+    blocked = [ident for ident, route, size, received, private_observer in db.execute('''SELECT m.id,m.route,m.hash_bytes,
+        (SELECT MIN(received) FROM trace_observation WHERE measurement_id=m.id),
         EXISTS (SELECT 1 FROM trace_observation o
             JOIN repeater_admin a ON a.public_key=lower(o.observer_id) AND a.ignored=1
             WHERE o.measurement_id=m.id)
         FROM trace_measurement m WHERE m.first_at<? AND m.last_at>=?''', (end, start))
-        if private_observer or not policy.route_bytes_visible(route, size)]
+        if private_observer or not policy.route_bytes_visible(route, size, received)]
     return json.dumps(sorted(blocked))
 
 
@@ -368,7 +374,7 @@ def _snr_summary(readings):
 def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, position_cache=None):
     """Aggregate the normalized projection and page a single link on demand."""
     policy = registered_policy(db)
-    identities = Identities(db, policy=policy)
+    identities = Identities(db, policy=policy, public_routes=True)
     blocked = _blocked_measurements(db, start, end, policy)
     where, args = _sample_query(start, end, pair, blocked)
     tokens = {token for row in db.execute(f'''SELECT DISTINCT source,target FROM trace_sample
@@ -486,11 +492,13 @@ def measurement(db, ident, *, position_cache=None):
     wire, size, route, snrs, first, last = row
     policy = registered_policy(db)
     tokens = route_tokens(route, size)
-    if not measurement_visible(policy, tokens):
+    received = db.execute('SELECT MIN(received) FROM trace_observation WHERE measurement_id=?',
+                          (ident,)).fetchone()[0]
+    if not measurement_visible(policy, tokens, received=received):
         return None
     payload_at = 6 if wire[0] == 3 else 2
     payload = wire[payload_at:]
-    identities = Identities(db, policy=policy)
+    identities = Identities(db, policy=policy, public_routes=True)
     nodes = [identities.resolve(token) for token in tokens]
     locations = load_locations(db, nodes, position_cache)
     observations = _observations(db, 'SELECT ? AS measurement_id', (ident,))[ident]

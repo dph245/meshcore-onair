@@ -318,7 +318,7 @@
     const hops = node('ol', 'hop-list');
     hops.setAttribute('aria-label', 'Hop-Folge');
     for (const prefix of receipt.hops || []) {
-      const hop = names[prefix];
+      const hop = receipt.ambiguous_hops?.includes(prefix) ? {state: 'ambiguous'} : names[prefix];
       const meaning = hop.state === 'ambiguous' ? 'mehrdeutig' : hop.state === 'unknown' ? 'unbekannt' : hop.name;
       hops.append(node('li', `hop ${hop.state}`, node('code', '', prefix.toUpperCase()),
         meaning ? ` ${meaning}` : ''));

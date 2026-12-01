@@ -12,7 +12,7 @@ in `manual_nodes` und behalten ihre bisherige Bedeutung.
 | Feld | Bedeutung |
 | --- | --- |
 | `public_key` | Vollständiger Public Key mit 64 kleingeschriebenen Hexzeichen, Primärschlüssel. |
-| `ignored` | Ignore für die Identität über alle Zeiträume. Gibt Ignore nach einer Änderung auf `0` frei. |
+| `ignored` | Blendet die vollständige Identität aus. Der Audit-Zeitpunkt der aktuellen Aktivierung bestimmt, ab wann sie bei verkürzten Funkpfaden als ausgeschieden gilt. |
 | `latitude`, `longitude` | Optionales Koordinatenpaar in Dezimalgrad. `(0, 0)` ist entsprechend der bestehenden Positionsauswertung ungültig. |
 | `valid_from` | Optionaler inklusiver Beginn in Unix-Sekunden (UTC). Ohne Beginn gilt die Position für alle bekannten Ereigniszeiten. |
 | `approximate` | Kennzeichnet die überschreibende Position als ungefähr. |
@@ -62,13 +62,19 @@ des laufenden MQTT-Empfangs gehört zur Deployment-Vorbereitung.
 
 Die Filterung läuft beim Lesen und bei der Veröffentlichung. MQTT speichert
 weiterhin die empfangenen Bytes und nutzt beim Schreiben alle Funkbelege.
-Die öffentlichen Resolver prüfen Präfixe gegen die vollständige Identitätsmenge.
-Paket- und TRACE-Routen mit einem Token, das auf einen ignorierten Key passt,
-werden vorsorglich ausgeblendet. Bei einem sichtbaren Repeater mit einer
-geografischen Präfixkollision kann die API dessen bereits sichtbares
-Drei-Byte-Präfix als gesperrt melden. Der ignorierte vollständige Key bleibt
-intern. Bei längeren eindeutigen TRACE-Präfixen gelten die bisherigen
-Regeln zur Kartierbarkeit.
+Ab dem im Audit protokollierten Ignore-Zeitpunkt zählt ein ausgeschiedener
+Repeater bei verkürzten Funkpfaden nicht mehr als Treffer. Maßgeblich ist
+der OnAir-Empfang einschließlich des Zeitpunkts der Aktivierung. Bei einem
+TRACE mit mehreren korrelierten Empfängen zählt der erste OnAir-Empfang.
+Ein gemeinsames Präfix kann damit ab diesem Zeitpunkt eindeutig werden.
+Fehlt ein verbleibender Treffer, erscheint der Hop als unbekannt.
+
+Frühere Flood-Empfänge mit gemeinsamem Präfix behalten den mehrdeutigen
+Hop und zeigen für ihn keine Strecke. Für frühere TRACE- und direkte
+Zielpfade gilt die bisherige Einschränkung. Ohne protokollierten Zeitpunkt
+bleibt die Zuordnung konservativ. Ein eindeutig ignorierter Observer,
+ein ADVERT dieser Identität oder ein geschützter Identitätsbeleg im
+übrigen Paketinhalt bleibt ausgeblendet. Die Rohdaten bleiben im Archiv.
 
 | Öffentlicher Datenpfad | Auswirkung |
 | --- | --- |

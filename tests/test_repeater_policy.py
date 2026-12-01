@@ -24,6 +24,8 @@ class RepeaterPolicyTests(unittest.TestCase):
         with self.db:
             self.db.execute('BEGIN')
             migrate(self.db)
+            self.db.execute('CREATE TABLE nodes (public_key TEXT PRIMARY KEY, name TEXT, node_type INTEGER)')
+            self.db.execute('CREATE TABLE manual_nodes (public_key TEXT PRIMARY KEY, name TEXT)')
 
     def test_empty_policy_returns_original_advert_result(self):
         expected = (dict(latitude=52, longitude=11), None)

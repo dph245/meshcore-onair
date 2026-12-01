@@ -321,22 +321,29 @@ def _signal(value):
     return value if type(value) in (int, float) and isfinite(value) else None
 
 
-def _receptions(db, rows):
+def _receptions(db, rows, policy):
     paths = [_path(packet['decoded']) for _, _, packet in rows]
     names = {}
     keys = []
     if any(paths):
         # Typed ADVERT identities take precedence over entries in manual_nodes.
-        names = dict(db.execute('''SELECT lower(public_key),name FROM manual_nodes
+        names = {key: name for key, name in db.execute('''SELECT lower(public_key),name FROM manual_nodes
             WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE public_key=manual_nodes.public_key)
-            UNION ALL SELECT lower(public_key),name FROM nodes WHERE node_type=2'''))
+            UNION ALL SELECT lower(public_key),name FROM nodes WHERE node_type=2''')
+                     if not policy.is_ignored(key)}
         keys = sorted(names)
     hops = {}
+    current_prefixes = set()
     items = []
     for (ident, received, packet), path in zip(rows, paths):
+        ambiguous_hops = []
         if path is not None:
             for token in path:
                 prefix = token.hex()
+                if policy.historical_collision(prefix, received):
+                    ambiguous_hops.append(prefix)
+                else:
+                    current_prefixes.add(prefix)
                 if prefix not in hops:
                     key, ambiguous = classify_prefix(keys, prefix)
                     state = 'ambiguous' if ambiguous else 'unknown' if key is None else 'resolved'
@@ -347,10 +354,15 @@ def _receptions(db, rows):
                 route = 'forwarded' if path else 'direct'
             elif packet['decoded'].get('route_type') in (2, 3):
                 route = 'destination'
-        items.append(dict(id=ident, received_at=received, origin=packet.get('origin'),
-                          origin_id=observer_identity(packet.get('origin_id')),
-                          rssi_dbm=_signal(packet.get('rssi')), snr_db=_signal(packet.get('snr')),
-                          route=route, hops=None if path is None else [token.hex() for token in path]))
+        item = dict(id=ident, received_at=received, origin=packet.get('origin'),
+                    origin_id=observer_identity(packet.get('origin_id')),
+                    rssi_dbm=_signal(packet.get('rssi')), snr_db=_signal(packet.get('snr')),
+                    route=route, hops=None if path is None else [token.hex() for token in path])
+        if ambiguous_hops:
+            item['ambiguous_hops'] = list(dict.fromkeys(ambiguous_hops))
+        items.append(item)
+    for prefix in hops.keys() - current_prefixes:
+        hops[prefix] = dict(state='ambiguous', name=None)
     return items, hops
 
 
@@ -398,7 +410,7 @@ def receptions(db, channel, ident, cursor, live=False, renew=False):
             return {'reset': True, 'live_cursor': refreshed}
         rows = [(row_id, received, match) for row_id, received, raw in candidates
                 if (match := state.match(raw, identity))]
-        items, hops = _receptions(db, rows)
+        items, hops = _receptions(db, rows, state.policy)
         result = dict(items=items, hops=hops, live_cursor=refreshed)
         if rows:
             state.snapshot = current
@@ -415,7 +427,7 @@ def receptions(db, channel, ident, cursor, live=False, renew=False):
     position, exhausted, search_limited = _collect_receptions(
         state, seed, identity, rows, tuple(after) if after is not None else seed, DETAIL_LIMIT)
     next_cursor = None if exhausted else _encode(_detail_cursors, (channel, revision, snapshot, ident, position))
-    items, hops = _receptions(db, rows)
+    items, hops = _receptions(db, rows, state.policy)
     result = dict(items=items, hops=hops, next_cursor=next_cursor, search_limited=search_limited)
     if message is not None:
         result['message'] = message
@@ -450,21 +462,24 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
     _, exhausted, _ = _collect_receptions(state, seed, identity, rows, seed, MAP_LIMIT)
 
     identities = Identities(db, policy=state.policy)
-    # Prefixes are resolved against all original repeater identities, including ignored keys.
-    keys = sorted(key for key, record in identities.nodes.items() if record['node_type'] == 2)
+    keys = sorted(key for key, record in identities.nodes.items()
+                  if record['node_type'] == 2 and not state.policy.is_ignored(key))
     resolved = {}
-    for _, _, packet in rows:
+    for _, received, packet in rows:
         decoded = packet['decoded']
         if decoded.get('route_type') not in (0, 1):
             continue
         for token in _path(decoded) or ():
-            if token in resolved:
+            historical = state.policy.historical_collision(token.hex(), received)
+            if (token, historical) in resolved:
                 continue
             key, ambiguous = classify_prefix(keys, token.hex())
+            if historical:
+                key, ambiguous = None, True
             status = 'ambiguous' if ambiguous else 'unknown'
             if key is not None:
                 status = 'collision' if identities.visibility.hidden(key, prefix_bytes=len(token)) else 'resolved'
-            resolved[token] = dict(public_key=key, state=status)
+            resolved[token, historical] = dict(public_key=key, state=status)
 
     observers = {}
     for _, _, packet in rows:
@@ -480,7 +495,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
             observers[key] = dict(public_key=key, state='resolved')
 
     if topology:
-        return _topology(rows, identities, resolved, observers, limited=not exhausted)
+        return _topology(rows, identities, resolved, observers, state.policy, limited=not exhausted)
 
     locations = load_locations(db, (*resolved.values(), *observers.values()), position_cache)
     points, point_ids, paths = [], {}, []
@@ -502,7 +517,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
         path = _path(decoded) if decoded.get('route_type') in (0, 1) else None
         hops = []
         for token in path or ():
-            record = resolved[token]
+            record = resolved[token, state.policy.historical_collision(token.hex(), received)]
             label = identities.nodes.get(record['public_key'], {}).get('name') or token.hex()
             hops.append(reference(record, received, 'repeater', label))
         observer_key = observer_identity(packet.get('origin_id'))
@@ -519,7 +534,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
     return dict(points=points, paths=paths, limited=not exhausted)
 
 
-def _topology(rows, identities, resolved, observers, *, limited):
+def _topology(rows, identities, resolved, observers, policy, *, limited):
     nodes, references, paths = [], {}, []
 
     def reference(kind, record, label):
@@ -534,7 +549,7 @@ def _topology(rows, identities, resolved, observers, *, limited):
         path = _path(decoded) if decoded.get('route_type') in (0, 1) else None
         hops = []
         for token in path or ():
-            record = resolved[token]
+            record = resolved[token, policy.historical_collision(token.hex(), received)]
             prefix = token.hex().upper()
             if record['state'] == 'resolved':
                 label = identities.nodes[record['public_key']]['name'] or prefix

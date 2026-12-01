@@ -1,7 +1,10 @@
 """Administrative repeater rules layered over the existing read-side evidence."""
 from bisect import bisect_left
+from collections import defaultdict
 from datetime import datetime
 import json
+
+from onair_prefixes import unique_prefix
 
 
 def effective_override(stamp, latitude, longitude, valid_from, approximate):
@@ -40,10 +43,11 @@ def migrate(db):
 class RepeaterPolicy:
     """A snapshot of public read rules from the caller's SQLite transaction."""
 
-    def __init__(self, db=None, *, rows=()):
-        self.signature = tuple(tuple(row) for row in db.execute('''SELECT
-            public_key,ignored,latitude,longitude,valid_from,approximate
-            FROM repeater_admin WHERE ignored=1 OR latitude IS NOT NULL ORDER BY public_key''')) if db else tuple(rows)
+    def __init__(self, db=None, *, rows=None):
+        if rows is None:
+            rows = db.execute('''SELECT public_key,ignored,latitude,longitude,valid_from,approximate
+                FROM repeater_admin WHERE ignored=1 OR latitude IS NOT NULL ORDER BY public_key''') if db else ()
+        self.signature = tuple(tuple(row) for row in rows)
         self.revision = None
         if db and db.execute("SELECT 1 FROM sqlite_schema WHERE name='repeater_admin_state'").fetchone():
             self.revision = tuple(db.execute('SELECT epoch,public_revision FROM repeater_admin_state').fetchone())
@@ -55,6 +59,43 @@ class RepeaterPolicy:
             if latitude is not None:
                 self._overrides[key] = (latitude, longitude, valid_from, bool(approximate))
         self._ignored_keys = sorted(self._ignored)
+        self._ignored_since = {}
+        self._shared_route_prefixes = {}
+        if db and self._ignored_keys:
+            if self.revision is not None:
+                for key in self._ignored_keys:
+                    row = db.execute('''SELECT changed_at FROM repeater_admin_audit
+                        WHERE public_key=? AND instr(',' || action || ',', ',ignore,')>0
+                        ORDER BY id DESC LIMIT 1''', (key,)).fetchone()
+                    if row is not None:
+                        self._ignored_since[key] = row[0]
+            self._load_shared_route_prefixes(db)
+
+    def _load_shared_route_prefixes(self, db):
+        branches = {key[:2] for key in self._ignored_keys}
+        names, repeaters = {}, defaultdict(list)
+        for prefix in sorted(branches):
+            bounds = (prefix, prefix + '\uffff')
+            for key, name, kind in db.execute('''SELECT public_key,name,node_type FROM nodes
+                WHERE public_key>=? AND public_key<?
+                UNION ALL SELECT m.public_key,m.name,2 FROM manual_nodes m
+                WHERE m.public_key>=? AND m.public_key<?
+                AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.public_key=m.public_key)''', bounds * 2):
+                if key in self._ignored:
+                    continue
+                names[key] = name
+                if kind == 2:
+                    repeaters[prefix].append(key)
+        keys = sorted(names)
+        repeater_keys = {prefix: sorted(matches) for prefix, matches in repeaters.items()}
+        for key in self._ignored_keys:
+            matches = repeater_keys.get(key[:2], ())
+            for size in (2, 4, 6, 8, 16):
+                token = key[:size]
+                index = bisect_left(matches, token)
+                if index == len(matches) or not matches[index].startswith(token):
+                    break
+                self._shared_route_prefixes[token] = names.get(unique_prefix(keys, token))
 
     def is_ignored(self, public_key):
         return bool(public_key and public_key.strip().lower() in self._ignored)
@@ -65,7 +106,10 @@ class RepeaterPolicy:
 
     @property
     def historical_key(self):
-        return self.revision if self.revision is not None else self.signature
+        revision = self.revision if self.revision is not None else self.signature
+        if self.projects_hop_labels:
+            return revision, tuple(sorted(self._shared_route_prefixes.items())), tuple(sorted(self._ignored_since.items()))
+        return revision
 
     def current_key(self, stamp):
         active_since = sum(key not in self._ignored and valid_from is not None and valid_from <= stamp
@@ -75,13 +119,17 @@ class RepeaterPolicy:
     def ignored_trace_tokens(self):
         return sorted({key[:size] for key in self._ignored for size in (2, 4, 8, 16, 64)})
 
-    def with_settings(self, public_key, settings):
+    def with_settings(self, public_key, settings, db=None):
         rows = [row for row in self.signature if row[0] != public_key]
         override = settings['override'] or {}
         if settings['ignored'] or override:
             rows.append((public_key, settings['ignored'], override.get('latitude'), override.get('longitude'),
                          override.get('valid_from'), override.get('approximate', False)))
-        return RepeaterPolicy(rows=sorted(rows))
+        proposed = RepeaterPolicy(db, rows=sorted(rows))
+        # A prospective activation begins at confirmation, after the evidence reviewed here.
+        if public_key not in self._ignored:
+            proposed._ignored_since.pop(public_key, None)
+        return proposed
 
     def has_ignored_prefix(self, token):
         """Identify sensitive unresolved tokens without changing identity resolution."""
@@ -121,14 +169,40 @@ class RepeaterPolicy:
     def public_keys(self, keys):
         return [key for key in keys if not self.is_ignored(key)]
 
-    def public_tokens(self, tokens):
-        return [token for token in tokens if not self.has_ignored_prefix(token)]
+    @property
+    def projects_hop_labels(self):
+        return bool(self._shared_route_prefixes or self._ignored_since)
 
-    def visible_route(self, tokens):
-        return not self.has_ignored or not any(self.has_ignored_prefix(token) for token in tokens)
+    def public_tokens(self, tokens, received=None):
+        return [token for token in tokens if self.flood_hop_visible(token, received)]
 
-    def route_bytes_visible(self, route, size):
-        return self.visible_route(route[offset:offset + size].hex() for offset in range(0, len(route), size))
+    def flood_hop_visible(self, token, received=None):
+        return (len(token) <= 6 and token.lower() in self._shared_route_prefixes
+                or self.route_token_visible(token, received))
+
+    def historical_collision(self, token, received):
+        """A currently ignored key still competed for this prefix at reception."""
+        token = token.lower()
+        return token in self._shared_route_prefixes and not self.route_token_visible(token, received)
+
+    def route_token_visible(self, token, received=None):
+        token = token.lower()
+        if not self.has_ignored_prefix(token):
+            return True
+        if received is None or len(token) not in (2, 4, 6, 8, 16):
+            return False
+        # A recorded activation is necessary to relax the historical route protection.
+        index = bisect_left(self._ignored_keys, token)
+        end = bisect_left(self._ignored_keys, token + '\uffff', index)
+        return all(key in self._ignored_since and self._ignored_since[key] <= received
+                   for key in self._ignored_keys[index:end])
+
+    def visible_route(self, tokens, received=None):
+        return not self.has_ignored or all(self.route_token_visible(token, received) for token in tokens)
+
+    def route_bytes_visible(self, route, size, received=None):
+        return self.visible_route((route[offset:offset + size].hex()
+                                   for offset in range(0, len(route), size)), received)
 
     def replay_overrides(self, keys, start, end):
         for key in keys:
@@ -138,15 +212,22 @@ class RepeaterPolicy:
             if valid_from is not None and start < valid_from < end:
                 yield dict(public_key=key, valid_from=valid_from, **self.override_at(key, valid_from))
 
-    def packet_visible(self, packet):
+    def packet_visible(self, packet, received=None):
         if not self.has_ignored:
             return True
+        if received is None and self._ignored_since and 'received_at' in packet:
+            received = datetime.fromisoformat(packet['received_at']).timestamp()
         if self.is_ignored(packet.get('origin_id')):
             return False
         decoded = packet['decoded']
         kind = decoded.get('payload_type')
-        if kind != 9 and not self.visible_route(decoded.get('hops', ())):
-            return False
+        if kind != 9:
+            hops = decoded.get('hops', ())
+            if packet.get('direction') == 'rx' and decoded.get('route_type') in (0, 1):
+                if not all(self.flood_hop_visible(hop, received) for hop in hops):
+                    return False
+            elif not self.visible_route(hops, received):
+                return False
         if kind not in (0, 1, 2, 4, 7, 8, 9, 11):
             return True
         payload = _payload_hex(decoded)
@@ -160,17 +241,46 @@ class RepeaterPolicy:
                 size = 2 << (int(payload[16:18], 16) & 3)
             except ValueError:
                 return False
-            candidates = (payload[index:index + size] for index in range(18, len(payload), size))
+            return self.visible_route((payload[index:index + size]
+                                       for index in range(18, len(payload), size)),
+                                      received if (len(payload) - 18) % size == 0 else None)
         elif kind == 11:
             candidates = (payload[12:76],) if payload.startswith('9') else ()
         else:
             candidates = (payload[:2], payload[2:66 if kind == 7 else 4])
         return self.visible_route(candidates)
 
+    def _public_hop_labels(self, packet, received):
+        decoded = packet['decoded']
+        hops = decoded.get('hops', ())
+        if (decoded.get('payload_type') == 9
+                or not any(self.has_ignored_prefix(hop) for hop in hops)):
+            return packet
+        labels = list(decoded.get('hop_labels') or hops)
+        ambiguous = []
+        for index, hop in enumerate(hops):
+            token = hop.lower()
+            if self.has_ignored_prefix(token):
+                name = self._shared_route_prefixes.get(token) if len(token) >= 4 else None
+                if self.historical_collision(token, received):
+                    labels[index] = f'{token} · mehrdeutig'
+                    ambiguous.append(hop)
+                else:
+                    labels[index] = f'{name}[{token}]' if name else token
+        projection = dict(decoded, hop_labels=labels)
+        if ambiguous:
+            projection['ambiguous_hops'] = list(dict.fromkeys(ambiguous))
+        return dict(packet, decoded=projection, path=' → '.join(labels),
+                    last_hop=labels[-1] if decoded.get('route_type') in (0, 1) else 'Unbekannt')
+
     def public_packet(self, packet, received=None):
         """Project received data for publication. Keep original bytes in the archive."""
-        if not self.packet_visible(packet):
+        if received is None and (self.projects_hop_labels or self._overrides) and 'received_at' in packet:
+            received = datetime.fromisoformat(packet['received_at']).timestamp()
+        if not self.packet_visible(packet, received):
             return None
+        if self.projects_hop_labels:
+            packet = self._public_hop_labels(packet, received)
         if not self._overrides:
             return packet
         decoded = packet['decoded']
@@ -180,8 +290,6 @@ class RepeaterPolicy:
         key = advert.get('public_key') or _payload_hex(decoded)[:64]
         if len(key) != 64 or key.lower() not in self._overrides:
             return packet
-        if received is None:
-            received = datetime.fromisoformat(packet['received_at']).timestamp()
         point = self.override_at(key, received)
         if point is None:
             return packet

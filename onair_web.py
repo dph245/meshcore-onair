@@ -1,6 +1,7 @@
 """Local, subscribe-only dashboard. Run one Uvicorn worker."""
 import asyncio
 from gzip import compress
+from hashlib import sha256
 import json
 import logging
 import sqlite3
@@ -234,6 +235,8 @@ class Dashboard:
                 return
             previous = self.public_policy
             revision = ':'.join(map(str, (*policy.revision, key[1]))) if policy and policy.revision else None
+            if revision and policy.projects_hop_labels:
+                revision += ':' + sha256(repr(policy.historical_key).encode()).hexdigest()
             if policy is None:
                 revision = 'unavailable'
             self.public_policy, self._policy_key = policy, key
@@ -414,8 +417,8 @@ class Dashboard:
                         packet = replace(packet, repeat_count=group['count'] + 1 if group else 1,
                                          first_number=group['receptions'][0]['first_number'] if group else packet.number)
                         item.update(repeat_count=packet.repeat_count, first_number=packet.first_number)
-                    if item['raw_hex'] is None:
-                        packet = replace(packet, raw_hex=None, decoded=item['decoded'])
+                    packet = replace(packet, raw_hex=item['raw_hex'], decoded=item['decoded'],
+                                     path=item['path'], last_hop=item['last_hop'])
                 group, evicted = self.store.add(packet, item)
                 receptions.append(group["latest"])
                 raw_packets.append(self.store.raw_packets[-1])

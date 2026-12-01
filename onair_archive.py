@@ -50,6 +50,14 @@ def database_path():
     return Path(os.environ.get('ONAIR_DB_PATH', str(Path(__file__).with_name('onair.sqlite3')))).expanduser().resolve()
 
 
+def packet_search_text(packet):
+    decoded = packet['decoded']
+    advert = decoded.get('advert') or {}
+    return ' '.join(str(value) for value in (packet['observer_hash'] or '', packet['path'],
+        ' '.join(decoded['hops']), decoded.get('group_text') or '', decoded.get('group_channel') or '',
+        advert.get('name') or '', advert.get('public_key') or '')).casefold()
+
+
 class Archive:
     def __init__(self, path=None, interval=5, position_mode=None):
         self.path = Path(path) if path is not None else database_path()
@@ -357,7 +365,8 @@ class Archive:
             rows = db.execute(f'''SELECT id,received,packet_json FROM packets
                 WHERE kind='TRACE' AND received>=? {visible} ORDER BY id DESC LIMIT 5001''',
                               (cutoff,)).fetchall()
-            names = dict(db.execute('SELECT public_key,name FROM nodes'))
+            names = {key: name for key, name in db.execute('SELECT public_key,name FROM nodes')
+                     if not policy.is_ignored(key)}
         sessions, histories, ignored = trace_sessions(
             [(row_id, received, json.loads(raw)) for row_id, received, raw in rows[:5000]], names)
         return dict(items=sessions[:limit], histories=histories[:100], hours=hours,
@@ -516,13 +525,9 @@ class Archive:
                 record_repeater_observer(db, p)
                 record_observer(db, p)
                 record_path(db, p)
-                a = d.get('advert')
                 received = datetime.fromisoformat(p['received_at']).timestamp()
-                search = ' '.join(str(v) for v in (p['observer_hash'] or '', p['path'],
-                    ' '.join(d['hops']), d.get('group_text') or '', d.get('group_channel') or '',
-                    a.get('name') or '' if a else '', a.get('public_key') or '' if a else '')).casefold()
                 ins = db.execute('INSERT INTO packets(received,kind,channel,observer_hash,search_text,packet_json,repeater_token,origin_id,origin) VALUES(?,?,?,?,?,?,?,?,?)',
-                    (received, d['payload_name'], d.get('group_channel'), p['observer_hash'], search,
+                    (received, d['payload_name'], d.get('group_channel'), p['observer_hash'], packet_search_text(p),
                      json.dumps(p, ensure_ascii=False), repeater_token(p), p.get('origin_id'), p.get('origin')))
                 if d['payload_name'] == 'TRACE':
                     trace_packets.append((ins.lastrowid, received, p))
@@ -613,7 +618,7 @@ class Archive:
             else:
                 n = policy.node_position(n, now)
             public_manual.append(n)
-        return {'nodes': public_nodes, 'tokens': policy.public_tokens(tokens), 'manual_nodes': public_manual,
+        return {'nodes': public_nodes, 'tokens': policy.public_tokens(tokens, now), 'manual_nodes': public_manual,
                 'map_repeater_keys': visibility.repeater_keys}
 
     def mesh_live_replay(self):
@@ -631,6 +636,8 @@ class Archive:
         visibility = MapVisibility(rows, manual, policy=policy)
         prefixes = {}
         for row in rows:
+            if policy.is_ignored(row['public_key']):
+                continue
             for length in range(2, len(row['public_key']) + 1, 2):
                 token = row['public_key'][:length]
                 prefixes[token] = None if token in prefixes else row
@@ -657,15 +664,17 @@ class Archive:
                 raw = item.pop('reception')
                 item['advert_path'] = reception = json.loads(raw) if raw else None
                 if reception and (policy.is_ignored(reception.get('origin_id')) or
-                                  not policy.visible_route(reception.get('hops') or ())):
+                                  not all(policy.flood_hop_visible(token, reception['received'])
+                                          for token in reception.get('hops') or ())):
                     item['advert_path'] = reception = None
                 if reception and reception['hops'] is not None:
                     hops = []
                     for token in reception['hops']:
-                        match = prefixes.get(token)
+                        collision = policy.historical_collision(token, reception['received'])
+                        match = None if collision else prefixes.get(token)
                         hops.append(dict(token=token, name=match['name'] if match else None,
                                          resolved=match is not None,
-                                         ambiguous=token in prefixes and match is None))
+                                         ambiguous=collision or (token in prefixes and match is None)))
                     reception['hops'] = hops
                 items.append(item)
         manual_overrides = [
@@ -978,9 +987,6 @@ class Archive:
             if value:
                 clauses.append(f'{column} = ?')
                 args.append(value)
-        if q:
-            clauses.append('instr(search_text, ?) > 0')
-            args.append(q.casefold())
         for column, op, value in (('received', '>=', since), ('received', '<=', until), ('id', '<', before)):
             if value is not None:
                 clauses.append(f'{column} {op} ?')
@@ -988,9 +994,22 @@ class Archive:
         with self.connect() as db:
             db.execute('BEGIN')
             policy = RepeaterPolicy(db)
+            if q and policy.projects_hop_labels:
+                def matches_public_packet(raw):
+                    packet = policy.public_packet(json.loads(raw))
+                    return packet is not None and query in packet_search_text(packet)
+
+                query = q.casefold()
+                db.create_function('onair_packet_matches', 1, matches_public_packet, deterministic=True)
+                clauses.append('onair_packet_matches(packet_json)')
+            else:
+                if q:
+                    clauses.append('instr(search_text, ?) > 0')
+                    args.append(q.casefold())
+                if policy.has_ignored:
+                    policy.install_packet_filter(db)
+                    clauses.append('onair_packet_visible(packet_json)')
             if policy.has_ignored:
-                policy.install_packet_filter(db)
-                clauses.append('onair_packet_visible(packet_json)')
                 deadline = time.monotonic() + 5
                 db.set_progress_handler(lambda: time.monotonic() > deadline, 10000)
             where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''

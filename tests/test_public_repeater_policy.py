@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.websockets import WebSocket
 
 from onair_archive import Archive
+from onair_admin_repeaters import DEFAULT_SETTINGS, save
 from onair_mqtt import build_packet
 from onair_neighbors import distance_km
 from onair_web import Dashboard, app, websocket
@@ -255,6 +256,45 @@ class PublicRepeaterTests(unittest.TestCase):
         self.assertTrue(after['advert']['approximate'])
         self.assert_private(replay)
 
+    def test_public_archive_search_uses_projected_flood_labels(self):
+        older = flood(self.now - 2, (COLLISION,))
+        packet = flood(self.now, (COLLISION,))
+        token = COLLISION[:6]
+        stale = f'{HIDDEN_NAME}[{token}]'
+        packet = replace(packet, decoded=dict(packet.decoded, hop_labels=[stale]), path=stale, last_hop=stale)
+        with self.archive.connect() as db:
+            self.archive._write(db, [older.to_dict(), packet.to_dict()])
+            with db, patch('onair_admin_repeaters.time.time', return_value=self.now):
+                db.execute('BEGIN IMMEDIATE')
+                save(db, HIDDEN, dict(DEFAULT_SETTINGS, ignored=True), 'test', None)
+        self.assertEqual(self.api('/api/archive', q=HIDDEN_NAME)['items'], [])
+        items = self.api('/api/archive', q='Kollisionspartner', kind=packet.decoded['payload_name'])['items']
+        self.assertTrue(items)
+        self.assertEqual(items[0]['packet']['last_hop'], f'Kollisionspartner[{token}]')
+        self.assertEqual(items[0]['packet']['raw_hex'], packet.raw_hex)
+        self.assert_private(items)
+        history = self.api('/api/archive', q=token, since=self.now - 2, until=self.now,
+                           kind=packet.decoded['payload_name'])['items']
+        self.assertEqual([row['packet']['last_hop'] for row in history],
+                         [f'Kollisionspartner[{token}]', f'{token} · mehrdeutig'])
+
+    def test_trace_collision_is_released_only_after_audited_ignore(self):
+        before = self.add_trace(self.now - 23, 120, (COLLISION, VISIBLE), size=1)
+        after = self.add_trace(self.now - 22, 121, (COLLISION, VISIBLE), size=1)
+        with self.archive.connect() as db, db, patch('onair_admin_repeaters.time.time', return_value=self.now - 22):
+            db.execute('BEGIN IMMEDIATE')
+            save(db, HIDDEN, dict(DEFAULT_SETTINGS, ignored=True), 'test', None)
+        self.api(f'/api/map-traces/{before}', 404)
+        detail = self.api(f'/api/map-traces/{after}')
+        self.assertEqual(detail['hops'][0]['public_key'], COLLISION)
+        self.assert_private(detail)
+        with self.archive.connect() as db:
+            ids = dict(db.execute('SELECT packet_id,measurement_id FROM trace_observation'))
+        self.api(f'/api/trace-measurements/{ids[before]}', 404)
+        after_measurement = self.api(f'/api/trace-measurements/{ids[after]}')
+        self.assertEqual(after_measurement['hops'][0]['public_key'], COLLISION)
+        self.assertEqual(self.api('/api/trace-links', start=self.now - 23, end=self.now)['summary']['measurements'], 1)
+
     def test_uncorrelatable_wire_payloads_and_manual_entry(self):
         self.apply_policy()
         manual = '88' * 32
@@ -320,6 +360,42 @@ class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
                 payload = json.loads((await outgoing.get())['text'])
                 if predicate(payload):
                     return payload
+
+    async def test_shared_flood_hop_is_published_without_ignored_labels(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        archive = Archive(Path(folder) / 'shared.sqlite3')
+        archive.close()
+        dashboard = Dashboard(archive)
+        token = HIDDEN[:6]
+        now = time.time()
+        with archive.connect() as db, db, patch('onair_admin_repeaters.time.time', return_value=now - 1):
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('INSERT INTO manual_nodes VALUES (?,?,52,10,?,0,0)', (COLLISION, 'Aktiv', 'Test'))
+            db.execute('INSERT INTO manual_nodes VALUES (?,?,52,10,?,0,0)', (HIDDEN, HIDDEN_NAME, 'Test'))
+            save(db, HIDDEN, dict(DEFAULT_SETTINGS, ignored=True), 'test', None)
+        await dashboard.refresh_policy()
+        stream = await self.open_stream(dashboard)
+        self.assertEqual((await self.frame(stream))['type'], 'snapshot')
+        mobile = await self.open_stream(dashboard, signal=True)
+        self.assertEqual((await self.frame(mobile))['type'], 'snapshot')
+        witness = flood(now, (COLLISION,))
+        stale = f'{HIDDEN_NAME}[{token}]'
+        decoded = dict(witness.decoded, payload_type=5, group_channel='Public', group_text='Test', hop_labels=[stale])
+        dashboard.accept_packet(replace(witness, decoded=decoded, path=stale, last_hop=stale))
+        dashboard.accept_packet(replace(witness, origin_id=HIDDEN))
+        pump = asyncio.create_task(dashboard.pump())
+        try:
+            frame = await self.frame(stream, lambda payload: bool(payload.get('receptions')))
+            published, = frame['receptions']
+            self.assertEqual(published['last_hop'], f'Aktiv[{token}]')
+            self.assertIn(f'Aktiv[{token}]', frame['raw_packets'][0])
+            self.assertNotIn(HIDDEN_NAME, json.dumps(frame))
+            signal = await self.frame(mobile, lambda payload: bool(payload.get('channels')))
+            self.assertEqual(set(signal['channels']), {'Public'})
+        finally:
+            pump.cancel()
+            with suppress(asyncio.CancelledError):
+                await pump
 
     async def test_mobile_signals_project_visible_channels_and_wake_after_commit(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
