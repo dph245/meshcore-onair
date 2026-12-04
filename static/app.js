@@ -6,6 +6,7 @@ function selectTab(selected) {
     tab.tabIndex = active ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
   }
+  updateTraceLayout();
   keepActiveTabVisible();
   if (selected.id === 'tab-live') render(true, new Set());
   if (selected.id === 'tab-noise') renderNoise((paused ? displayedStatus : status).noise_history || []);

@@ -164,6 +164,13 @@ document.getElementById('trace-hours').addEventListener('change', loadTraces);
 document.getElementById('trace-route').addEventListener('change', renderTraceHistory);
 setInterval(loadTraces, 10000);
 
+function updateTraceLayout() {
+  // Keep TRACE layout selectors independent of live table mutations.
+  const linksVisible = !document.getElementById('panel-trace').hidden &&
+    !document.getElementById('trace-links-controls').hidden;
+  document.body.classList.toggle('trace-links-active', linksVisible);
+}
+
 function showTraceWorkspace() {
   if (document.getElementById('trace-analysis').hidden) showTraceMap();
   else loadTraces();
@@ -178,5 +185,6 @@ document.querySelectorAll('#trace-views button').forEach(button => button.addEve
   for (const id of ['trace-compare-controls', 'trace-compare-details', 'trace-group-list']) document.getElementById(id).hidden = links;
   document.querySelectorAll('#trace-views button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
   if (!history) { ++traceRequest; traceController?.abort(); }
+  updateTraceLayout();
   showTraceWorkspace();
 }));

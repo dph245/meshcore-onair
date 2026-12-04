@@ -503,7 +503,9 @@ def run_location_protection(browser):
     page.goto('http://trace-location-protection.test/')
     page.locator('#tab-trace').press('Enter')
     page.wait_for_function(PAINTED_LINKS, timeout=3000)
+    expect(page.locator('#panel-trace')).to_have_css('display', 'flex')
     page.locator('#tab-live').press('Enter')
+    expect(page.locator('body.trace-links-active')).to_have_count(0)
     page.evaluate('''() => repeaterMapVisibility.addKeys(['bbcceed1'.padEnd(64, '0')])''')
     page.locator('#tab-trace').press('Enter')
     expect(page.locator('#trace-links-status')).to_have_text('1 Linkstrecke')
@@ -513,6 +515,11 @@ def run_location_protection(browser):
     page.evaluate('''() => repeaterMapVisibility.addKeys(['bbccee12aa'.padEnd(64, '0')])''')
     expect(page.locator('#trace-links-status')).to_have_text('Keine Linkstrecken im Filter')
     assert page.evaluate('!Object.values(traceMap._layers).some(layer => layer instanceof L.Path)')
+    for view in ('map', 'history'):
+        page.locator(f'#trace-views [data-view="{view}"]').press('Enter')
+        expect(page.locator('#panel-trace')).to_have_css('display', 'block')
+    page.locator('#trace-views [data-view="links"]').press('Enter')
+    expect(page.locator('#panel-trace')).to_have_css('display', 'flex')
     page.close()
 
 
