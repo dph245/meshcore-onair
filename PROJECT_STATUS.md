@@ -1,5 +1,119 @@
 # Projektstand
 
+## Desktop Observer, Redesign Phase 3
+
+Stand 05.12.2026. „Observer“ und „Observer A / B“ übernehmen ab
+951 CSS-Pixeln die Tokens aus [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+Stationsnamen, Observer-Spalten und die aktiven Observer-Tabs verwenden
+den violetten Observer-Akzent. Funkprofile, Noise Floor, RSSI, SNR,
+RX-Zähler und Empfangszeiten erscheinen mit tabellarischen Ziffern.
+Die Vergleichstabelle scrollt mit feststehendem Kopf. Bei maximal
+650 CSS-Pixeln Fensterhöhe verwendet sie den gemeinsamen kompakten
+Kopfbereich und einzeilige Filter. Die Diagramme im eigenen Tab
+„Noise Floor“ behalten ihre Darstellung.
+
+### Chromium-Vorschauen und Bestandsschutz
+
+Je Ansicht liegen sechs PNGs für 1366 × 768, 1920 × 1080 und
+1366 × 400 vor, jeweils in Light und Dark. Sie lassen sich mit
+`.venv/bin/python tests/browser_observers.py --screenshots VERZEICHNIS`
+erzeugen. Geprüft wurden lange Stationsnamen, vollständige IDs in
+Tooltips, fehlende Messwerte und Empfänge, Offline-Status sowie
+unbekannte, veraltete und widersprüchliche Funkprofile. Der A/B-Test
+wechselt Stationspaare und alle Sichtbarkeitsfilter, prüft die Ablehnung
+identischer IDs, die gespeicherte Auswahl nach einem Reload sowie
+Tastaturfokus und feststehende Tabellenköpfe.
+
+Der Vergleich mit dem Arbeitsstand vor Phase 3 erfasste 168 geschützte
+Ansichtskombinationen. Dazu gehörten alle übrigen Tabs und alle 18 Tabs
+bei 390 × 844 und 844 × 390, jeweils in beiden Themes. 142 Bildpaare
+waren pixelgleich. Die übrigen 26 wichen um höchstens 67 Pixel pro
+Bildpaar ab, bei identischen geprüften Layout- und CSS-Werten. Bei
+1366 × 400 rückt der sichtbare A/B-Tabellenbereich von unterhalb des
+ersten Bildausschnitts auf 181 CSS-Pixel innerhalb des Fensters.
+Die eigenständige Oberfläche unter `/mobile` war in beiden schmalen
+Formaten und beiden Themes pixelgleich.
+
+### Regressionstests
+
+314 Python-Tests und 18 Deno-Skripte bestanden. Der neue
+Observer-Browsertest bestand in allen sechs Desktop-Konfigurationen.
+Die 21 bestehenden Chromium-Skripte wurden ebenfalls abgedeckt.
+Die Kartenauswahl bestand für vier Fenstergrößen. Für den Test mit
+1 600 Knoten bestanden Desktop und beide Mobilformate. Die zwei
+Mobilformate liefen einzeln, nachdem der kombinierte Lauf sein
+äußeres Zeitlimit erreicht hatte.
+
+### Produktiver MQTT-Empfang
+
+Über das öffentliche Produktions-WebSocket wurden ein verbundener
+Snapshot mit sieben Observer-Kontakten und sechs lückenlos sequenzierte
+Updates mit sechs neuen Empfängen erfasst. Der RX-Zähler stieg von
+61 558 auf 61 564. Lokales Chromium zeigte aus diesen Frames fünf
+Statuskarten mit Noise Floor und Funkprofilen. Der Produktionsabruf
+des Vergleichs lieferte 508 Kennungen. Für das geprüfte Stationspaar
+entsprachen alle vier Filter der Antwort: 199 insgesamt, 51 nur A,
+61 nur B und 87 für beide. Ein zweiter Chromium-Lauf verwendete
+die lokalen Frontend-Dateien direkt am Produktions-WebSocket und
+am Vergleichs-Endpunkt. Er zeigte fünf Statuskarten, verarbeitete
+16 lückenlos sequenzierte Updates und prüfte dieselben vier
+Filterzahlen. Während der Observer-Status geöffnet war, stieg der
+RX-Zähler von 61 908 auf 61 909. Der Produktionszugriff war lesend.
+
+### Bekannter MeshLive-Timeout
+
+Der in Phase 1 und 2 beobachtete Timeout betrifft das Warten des
+MeshLive-Browsertests auf die Canvas-Zeichnung nach einem Snapshot.
+Der separate Chromium-Lauf in Phase 3 bestand. Der historisch
+sporadische Timeout bleibt offen. Der MeshLive-Test und die Ansicht
+wurden für Phase 3 unverändert ausgeführt.
+
+## Desktop Rohdaten, Redesign Phase 2
+
+Stand 05.12.2026. Ab 951 CSS-Pixeln verwendet „Rohdaten“ die
+freigegebenen Desktop-Tokens aus [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+Titel und „Automatisch mitlaufen“ teilen sich eine Zeile. Der
+fokussierbare Terminalbereich nutzt dieselbe Fläche, Einfassung und
+Fokusmarkierung wie die gemeinsamen Desktop-Komponenten. Der
+Originaltext bleibt auswählbar und wird in Monospace dargestellt.
+Lange Zeilen umbrechen im Terminalbereich. Bei einer Fensterhöhe von
+höchstens 650 CSS-Pixeln verwendet „Rohdaten“ denselben kompakten
+Kopfbereich wie „Live“.
+
+Die Chromium-Vorschauen decken 1366 × 768, 1920 × 1080 und
+1366 × 400 jeweils in Light und Dark ab. Die Testdaten verwenden
+die bestehende Terminalformatierung für ACK, TRACE, CONTROL, ADVERT
+und GRP_TXT einschließlich Wiederholungen und einer Hex-Zeile mit
+470 Zeichen. Der erweiterte Live-Browsertest prüft den kompakten
+Rohdaten-Tab, den unveränderten Text, den Umbruch sowie Mitlaufen,
+Pause und Fortsetzen.
+
+Der Vorher-Nachher-Vergleich in Chromium bestätigte das neue
+Desktop-Rohdaten-Layout in acht Ansichts- und Farbkombinationen.
+Bei 1366 × 400 wuchs der Terminalbereich mit identischen
+Testdaten von 79 auf 262 CSS-Pixel Höhe.
+Für die übrigen Ansichten einschließlich Live und die schmalen
+Rohdaten-Ansichten stimmten Geometrie und die geprüften CSS-Werte
+in 128 Vergleichen überein.
+
+Die Produktionsabnahme verwendete das lokale Frontend am
+bestehenden, ausschließlich lesenden Produktions-WebSocket.
+Ein Snapshot lieferte 500 Rohdateneinträge. Acht fortlaufende
+Deltas lieferten vier neue Rohdateneinträge. Der angezeigte Text
+entsprach dem empfangenen Puffer. Pause, Fortsetzen und manuelles
+Scrollen bei ausgeschaltetem Mitlaufen funktionierten auch
+während weiterer Empfänge.
+
+Regressionen: 314 Python-Tests und 18 Deno-Skripte bestanden.
+In Chromium bestanden 20 von 21 Skripten im Sammellauf, darunter die
+Rohdaten- und Responsive-Prüfungen. Der MeshLive-Test erreichte
+auch in separaten Wiederholungen sein Zeitlimit beim Warten auf die
+Canvas-Zeichnung nach einem Snapshot. Das trat bereits in Phase 1
+auf. In einem separaten Diagnoselauf bestand
+dieselbe Sequenz, nachdem der Test das Ende der Knotenaktualisierung
+abgewartet hatte. Die Synchronisierung des MeshLive-Tests bleibt
+ein offener Punkt für diese Ansicht.
+
 ## Desktop Live View, Redesign Phase 1
 
 Stand 05.12.2026. Ab 951 CSS-Pixeln verwendet die Live-Ansicht die

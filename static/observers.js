@@ -28,7 +28,7 @@ function renderObservers() {
     return;
   }
   if (unchanged) { showCount(observerRenderedCount); return; }
-  const table = text('table', '');
+  const table = text('table', '', 'ui-table');
   const head = text('thead', ''), headings = text('tr', '');
   for (const label of ['Node', 'Gesehen', `Observer A · ${observerEast.selectedOptions[0].textContent}`, `Observer B · ${observerWest.selectedOptions[0].textContent}`]) {
     const cell = text('th', label); cell.scope = 'col'; headings.append(cell);

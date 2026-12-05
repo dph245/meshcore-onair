@@ -569,6 +569,21 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
 }
 
 @media (min-width: 951px) {
+  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) > main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) > :not(main) {
+    flex-shrink: 0;
+  }
+
   body > header,
   body > .toolbar,
   .ui-tabs,
@@ -625,7 +640,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     font-variant-numeric: tabular-nums;
   }
 
-  .ui-control:is(button, input, select) {
+  .ui-control:is(button, input, select, label) {
     font: inherit;
     min-height: var(--ui-control-height);
     border: 1px solid var(--ui-control-border);
@@ -686,6 +701,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   .ui-control:focus-visible,
   .ui-tabs [role="tab"]:focus-visible,
   .ui-table-scroll:focus-visible,
+  .ui-scroll-surface:focus-visible,
   #panel-live .expand:focus-visible {
     outline: 2px solid var(--ui-accent);
     outline-offset: -2px;
@@ -708,7 +724,8 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
 
   #panel-live > .ui-table-scroll { margin: 0 var(--ui-gutter) 2px; }
 
-  .ui-table-scroll {
+  .ui-table-scroll,
+  .ui-scroll-surface {
     max-width: 100%;
     overflow: auto;
     overscroll-behavior-x: contain;
@@ -810,11 +827,146 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #panel-live .reception { border-color: var(--ui-rule); }
   #panel-live .reception:last-child { border-bottom: 0; }
   #panel-live .reception pre { color: var(--ui-muted); }
+
+  #panel-raw:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "title follow" "hint hint" "output output";
+    gap: 5px var(--ui-space-md);
+    align-items: center;
+    padding: var(--ui-space-md) var(--ui-gutter) 2px;
+    border-bottom: 0;
+  }
+
+  #panel-raw > h2 {
+    grid-area: title;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 680;
+  }
+
+  #panel-raw > p {
+    grid-area: hint;
+    margin: 0 0 3px;
+    color: var(--ui-muted);
+    font-size: var(--ui-type-small);
+  }
+
+  #panel-raw > label {
+    grid-area: follow;
+    cursor: pointer;
+  }
+
+  #panel-raw > label:hover { background: var(--ui-press); }
+
+  #raw-follow {
+    margin: 0;
+    accent-color: var(--ui-accent);
+  }
+
+  #raw-follow:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+  #raw-output.ui-scroll-surface {
+    grid-area: output;
+    align-self: stretch;
+    margin: 0;
+    padding: var(--ui-space-sm) var(--ui-space-md);
+    color: var(--ui-ink);
+    background: var(--ui-surface);
+    border-color: var(--ui-rule);
+    font: var(--ui-type-small)/1.45 var(--ui-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-tabs :is(#tab-observer-status, #tab-observers)[aria-selected="true"] {
+    color: var(--ui-observer);
+    border-color: var(--ui-observer);
+    background: var(--ui-press);
+  }
+
+  :is(#panel-observer-status, #panel-observers):not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-sm);
+    height: 100%;
+    padding: var(--ui-space-md) var(--ui-gutter) 2px;
+    overflow: auto;
+    border-bottom: 0;
+  }
+
+  :is(#panel-observer-status, #panel-observers) > h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 680;
+  }
+
+  :is(#panel-observer-status, #panel-observers) .muted { color: var(--ui-muted); }
+  :is(#panel-observer-status, #panel-observers) > p { margin: 0; }
+  :is(#panel-observer-status, #panel-observers):focus-visible {
+    outline-color: var(--ui-accent);
+  }
+
+  #observer-status-list {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: var(--ui-space-sm);
+  }
+
+  #panel-observer-status .observer-status-row {
+    padding: var(--ui-space-sm) var(--ui-space-md);
+    gap: var(--ui-space-xs);
+    border-color: var(--ui-rule);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+  }
+
+  #panel-observer-status .observer-name { color: var(--ui-observer); }
+  #panel-observer-status .observer-radio { color: var(--ui-muted); }
+  #panel-observer-status .observer-radio strong { color: var(--ui-ink); }
+  #panel-observer-status .observer-offline .observer-reading { color: var(--ui-warning); }
+
+  #panel-observer-status :is(.observer-reading, .observer-radio),
+  #observers-results td:nth-child(n+3),
+  #observers-status {
+    font-family: var(--ui-mono);
+    font-size: var(--ui-type-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #panel-observers > p { font-size: var(--ui-type-small); }
+
+  #observers-select {
+    align-items: end;
+    padding: 0;
+  }
+
+  #observers-select > label:has(:is(#observer-east, #observer-west)) {
+    flex: 0 1 clamp(260px, 30vw, 460px);
+    color: var(--ui-observer);
+  }
+
+  #observers-select > label > select { width: 100%; }
+  #observers-results:empty { display: none; }
+  #observers-results:not(:empty) { flex: 1; min-height: 100px; }
+
+  #observers-results .ui-table {
+    table-layout: fixed;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #observers-results th:first-child { width: 26%; }
+  #observers-results th:nth-child(2) { width: 12%; }
+  #observers-results th:nth-child(n+3) { color: var(--ui-observer); }
+  #observers-results :is(th, td):nth-child(n+3) { border-inline-start: 1px solid var(--ui-rule); }
+  #observers-results td { vertical-align: top; }
+  #observers-results td:nth-child(n+3):not(:has(strong)) { color: var(--ui-muted); }
+  #observers-results tbody tr:hover { background: var(--ui-press); }
 }
 
-/* Below this height the regular Live chrome leaves about 60% for the table. */
+/* Compact desktop chrome for the redesigned views. */
 @media (min-width: 951px) and (max-height: 650px) {
-  body:has(> main > #panel-live:not([hidden])) {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) {
     --ui-gutter: 12px;
     --ui-control-height: 25px;
     --ui-control-padding: 2px 7px;
@@ -828,7 +980,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
       "footer footer";
   }
 
-  body:has(> main > #panel-live:not([hidden])) > header {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > header {
     grid-area: header;
     min-height: 0;
     max-width: 44vw;
@@ -837,9 +989,9 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     background: var(--ui-canvas);
   }
 
-  body:has(> main > #panel-live:not([hidden])) > header h1 { font-size: 15px; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > header h1 { font-size: 15px; }
 
-  body:has(> main > #panel-live:not([hidden])) > .toolbar {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .toolbar {
     grid-area: toolbar;
     min-width: 0;
     gap: 8px;
@@ -847,7 +999,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     border-bottom: 1px solid var(--ui-rule);
   }
 
-  body:has(> main > #panel-live:not([hidden])) :is(#connection, #counts) {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) :is(#connection, #counts) {
     min-width: 0;
     overflow: auto;
     white-space: nowrap;
@@ -855,15 +1007,15 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     font-size: 11px;
   }
 
-  body:has(> main > #panel-live:not([hidden])) #connection { padding: 2px 6px; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) #connection { padding: 2px 6px; }
 
-  body:has(> main > #panel-live:not([hidden])) .ui-control {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) .ui-control {
     font-size: var(--ui-type-small);
   }
 
-  body:has(> main > #panel-live:not([hidden])) #pause { min-width: 0; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) #pause { min-width: 0; }
 
-  body:has(> main > #panel-live:not([hidden])) > .tabs {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .tabs {
     grid-area: tabs;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -872,18 +1024,23 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     padding: 0 var(--ui-gutter);
   }
 
-  body:has(> main > #panel-live:not([hidden])) > .tabs > [role="tab"] {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .tabs > [role="tab"] {
     flex-shrink: 0;
     padding: 2px 6px;
   }
 
-  body:has(> main > #panel-live:not([hidden])) > main { grid-area: main; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > main { grid-area: main; }
 
-  body:has(> main > #panel-live:not([hidden])) > footer {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > footer {
     grid-area: footer;
     padding: 4px var(--ui-gutter);
     font-family: var(--ui-sans);
   }
 
   #panel-live .ui-filters { padding: 5px var(--ui-gutter); gap: 3px var(--ui-space-sm); }
+  :is(#panel-raw, #panel-observer-status, #panel-observers):not([hidden]) { padding-block-start: 5px; }
+  :is(#panel-observer-status, #panel-observers):not([hidden]) { gap: 4px; }
+  #observers-select > label { flex-direction: row; align-items: center; white-space: nowrap; }
+  #observers-select > label > select { min-width: 0; }
+  #observers-results .ui-table :is(th, td) { padding-block: 4px; }
 }

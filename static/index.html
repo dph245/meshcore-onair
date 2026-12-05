@@ -140,28 +140,28 @@
 <p id="routes-status" role="status">Start und Ziel nach Name oder Hash auswählen.</p>
 <div id="routes-results"></div>
 </section>
-<section id="panel-raw" class="archive" role="tabpanel" aria-labelledby="tab-raw" tabindex="0" hidden>
+<section id="panel-raw" class="archive ui-panel" role="tabpanel" aria-labelledby="tab-raw" tabindex="0" hidden>
 <h2>Rohdaten</h2>
 <p class="muted">Paket-Ausgabe wie im Terminal · letzte 500 RX-Empfänge einschließlich Wiederholungen · neueste Pakete unten · „Ansicht pausieren“ hält die Anzeige an.</p>
-<label><input id="raw-follow" type="checkbox" checked> Automatisch mitlaufen</label>
-<pre id="raw-output" tabindex="0" aria-label="Echtzeit-Pakete wie im Terminal">Noch keine RX-Pakete empfangen.</pre>
+<label class="ui-control"><input id="raw-follow" type="checkbox" checked> Automatisch mitlaufen</label>
+<pre id="raw-output" class="ui-scroll-surface" tabindex="0" aria-label="Echtzeit-Pakete wie im Terminal">Noch keine RX-Pakete empfangen.</pre>
 </section>
-<section id="panel-observer-status" class="archive" role="tabpanel" aria-labelledby="tab-observer-status" tabindex="0" hidden>
+<section id="panel-observer-status" class="archive ui-panel" role="tabpanel" aria-labelledby="tab-observer-status" tabindex="0" hidden>
 <h2>Observer-Status</h2>
 <p id="observer-status-empty" class="muted">Kein Observer-Kontakt in den letzten 24 Stunden.</p>
 <div id="observer-status-list"></div>
 </section>
-<section id="panel-observers" class="archive" role="tabpanel" aria-labelledby="tab-observers" tabindex="0" hidden>
+<section id="panel-observers" class="archive ui-panel" role="tabpanel" aria-labelledby="tab-observers" tabindex="0" hidden>
 <h2>Observer-Vergleich · A / B</h2>
 <p class="muted">Für A und B jeweils einen Observer auswählen. Auch bei mehr als zwei Stationen lassen sich beliebige Paare vergleichen.</p>
 <p class="muted">Gesamtes Archiv einschließlich Wiederholungen · letzter Hop von Flood-Paketen oder direkt empfangene, gültig signierte ADVERTs aller Node-Typen. Mehrdeutige Hop-Kennungen bleiben separat. RSSI und SNR sind unabhängige Bestwerte; sie können aus verschiedenen Empfängen stammen.</p>
-<form id="observers-select">
-<label>Observer A <select id="observer-east"><option value="">Observer auswählen …</option></select></label>
-<label>Observer B <select id="observer-west"><option value="">Observer auswählen …</option></select></label>
-<label>Sichtbarkeit <select id="observer-filter"><option value="all">Alle</option><option value="east">Nur A</option><option value="west">Nur B</option><option value="both">Beide</option></select></label>
+<form id="observers-select" class="ui-filters">
+<label>Observer A <select id="observer-east" class="ui-control"><option value="">Observer auswählen …</option></select></label>
+<label>Observer B <select id="observer-west" class="ui-control"><option value="">Observer auswählen …</option></select></label>
+<label>Sichtbarkeit <select id="observer-filter" class="ui-control"><option value="all">Alle</option><option value="east">Nur A</option><option value="west">Nur B</option><option value="both">Beide</option></select></label>
 </form>
 <p id="observers-status" role="status">Noch keine Daten geladen.</p>
-<div id="observers-results" class="noise-scroll"></div>
+<div id="observers-results" class="noise-scroll ui-table-scroll"></div>
 </section>
 <section id="panel-map" class="archive" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
 <div class="map-selection-tools" aria-label="Repeater-Suche und normale Linkdarstellung">

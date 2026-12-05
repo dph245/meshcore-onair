@@ -51,6 +51,41 @@ def desktop_layout(browser):
     page.close()
 
 
+def raw_desktop_layout(browser):
+    page = browser.new_page(viewport=dict(width=1366, height=400), color_scheme='dark')
+    route_page(page, [])
+    page.goto('http://live.test/')
+    page.locator('#tab-raw').click()
+    output = page.locator('#raw-output')
+    follow = page.locator('#raw-follow')
+    entries = [f'RX #{i} CONTROL\nHex: {"0123456789abcdef" * 31}\n' for i in range(20)]
+    send(page, raw_packets=entries, status=dict(connected=True, received=len(entries)))
+
+    def at_bottom():
+        return output.evaluate('(e) => Math.abs(e.scrollHeight - e.clientHeight - e.scrollTop) <= 1')
+
+    for theme in ['dark', 'light']:
+        if page.locator('html').get_attribute('data-theme') != theme:
+            page.locator('#theme-toggle').click()
+        assert page.locator('main').bounding_box()['y'] <= 60
+        assert output.bounding_box()['height'] >= 240
+        assert output.evaluate('(e) => e.scrollWidth === e.clientWidth && getComputedStyle(e).fontFamily.includes("monospace")')
+        assert output.text_content() == ''.join(entries)
+    assert at_bottom()
+    follow.uncheck()
+    output.evaluate('(e) => e.scrollTop = 42')
+    send(page, raw_packets=['RX #20 TRACE\n'])
+    assert output.evaluate('(e) => e.scrollTop') == 42
+    page.locator('#pause').click()
+    send(page, raw_packets=['RX #21 ADVERT\n'])
+    assert output.text_content().endswith('RX #20 TRACE\n')
+    page.locator('#pause').click()
+    assert output.text_content().endswith('RX #21 ADVERT\n')
+    follow.check()
+    assert at_bottom()
+    page.close()
+
+
 def policy_change_clears_public_buffer(browser):
     page = browser.new_page()
     route_page(page, [])
@@ -79,6 +114,7 @@ def main():
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                     args=['--no-sandbox', '--disable-dev-shm-usage'])
         desktop_layout(browser)
+        raw_desktop_layout(browser)
         page = browser.new_page(viewport=dict(width=1280, height=900), color_scheme='dark')
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
