@@ -1,4 +1,5 @@
 """Archive History must keep reception identity independently of the packet hash."""
+import asyncio
 import json
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from onair_archive import Archive
 import onair_web
+from test_archive_http import get
 from test_onair import packet
 
 
@@ -100,6 +102,52 @@ class RepeaterHistoryTests(unittest.TestCase):
             with self.subTest(identity=identity):
                 result = self.archive.repeater_history(identity, hours=0)
                 self.assertEqual([item['rssi'] for item in result['items']], rssi)
+
+    def test_archived_directory_and_fixed_history_bounds(self):
+        start, end = NOW - 86400, NOW - 86000
+        self.write([reception(at, EAST, rssi, 1, raw)
+                    for at, rssi, raw in (
+                        (start - 0.25, -100, '1501aa'),
+                        (start, -90, '1501aa'),
+                        (start + 200, -80, '1541aabb'),
+                        (end - 0.25, -70, '1541aabb'),
+                        (end, -60, '1541aabb'),
+                        (NOW - 28800, -60, '1541dddd'),
+                        (start, None, '1541eeee'),
+                    )])
+        async def direct(fn, **kwargs):
+            return fn(**kwargs)
+
+        def api(path, **query):
+            return asyncio.run(get(path, **query))
+
+        with (patch.object(onair_web.app.state, 'archive', self.archive, create=True),
+              patch('fastapi.routing.run_in_threadpool', direct),
+              patch('onair_archive.time.time', return_value=NOW)):
+            status, overview = api('/api/repeaters')
+            self.assertEqual(status, 200)
+            status, catalog = api('/api/repeaters', include_archived=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(overview, {'items': catalog['items']})
+            self.assertEqual([item['id'] for item in catalog['items']], ['dddd'])
+            self.assertEqual([item['id'] for item in catalog['archived']], ['aabb'])
+            self.assertEqual(catalog['archived'][0]['tokens'], ['aa', 'aabb'])
+            query = dict(identity='aabb', start=start, end=end)
+            status, full = api('/api/repeater-history', **query)
+            self.assertEqual(status, 200)
+            status, compact = api('/api/repeater-history', compact=True, **query)
+            self.assertEqual(status, 200)
+            self.assertEqual([item['rssi'] for item in full['items']], [-90, -80, -70])
+            self.assertEqual(compact['points'], [[start, -90, 0], [start + 200, -80, 0], [end - .25, -70, 0]])
+            self.assertEqual(compact['total'], 3)
+            self.assertIsNone(compact['valid_for'])
+            for bounds in (dict(start=start), dict(end=end), dict(start=end, end=start),
+                           dict(start=start, end=start), dict(start=-1, end=end)):
+                status, _ = api('/api/repeater-history', identity='aabb', **bounds)
+                self.assertEqual(status, 422)
+        sampled = self.archive.repeater_history('aabb', limit=2, start=start, end=end)
+        self.assertEqual(sampled['total'], 3)
+        self.assertEqual([item['rssi'] for item in sampled['items']], [-90, -70])
 
     def test_compact_response_round_trip_preserves_names_and_expiry(self):
         self.write([reception(NOW - 3598, EAST, -100, 2, name='Old'),

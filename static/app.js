@@ -551,48 +551,70 @@ setInterval(() => {
 }, 1000);
 
 let repeatersLoading = false;
+let repeaterOverview = null;
+const archivedRepeaterPicker = document.getElementById('repeaters-archived');
+archivedRepeaterPicker.addEventListener('change', renderRepeaterResults);
+
+function renderRepeaterResults() {
+  const {items, archived = []} = repeaterOverview;
+  const previous = archivedRepeaterPicker.value;
+  const historical = archived.find(item => item.id === previous);
+  const archiveOptions = JSON.stringify(archived.map(item => [item.id, item.name]));
+  if (archivedRepeaterPicker.dataset.options !== archiveOptions) {
+    const placeholder = new Option(archived.length ? 'Aus dem Archiv wählen …' : 'Keine archivierten Repeater', '');
+    archivedRepeaterPicker.replaceChildren(placeholder, ...archived.map(item =>
+      new Option(`${item.name} · ${item.id.length === 64 ? item.id.slice(0, 12) : item.id}`, item.id)));
+    archivedRepeaterPicker.dataset.options = archiveOptions;
+    archivedRepeaterPicker.disabled = !archived.length;
+    archivedRepeaterPicker.value = historical?.id ?? '';
+  }
+  if (previous && !historical && items.some(item => item.id === previous)) {
+    selectedRepeaters = new Set([previous]);
+  }
+  const entries = historical ? [...items, historical] : items;
+  const ids = new Set(entries.map(item => item.id));
+  const results = document.getElementById('repeaters-results');
+  for (const [id, view] of repeaterViews) {
+    if (ids.has(id)) continue;
+    repeaterHistoryObserver?.unobserve(view.history);
+    view.loading?.controller.abort();
+    view.element.remove();
+    repeaterViews.delete(id);
+  }
+  entries.forEach((item, index) => {
+    const isArchived = item === historical;
+    const view = repeaterView(item, isArchived);
+    if (results.children[index] !== view.element) results.insertBefore(view.element, results.children[index] || null);
+    const overviewState = JSON.stringify([item, isArchived]);
+    if (view.overviewState === overviewState) return;
+    view.overviewState = overviewState;
+    const identity = text('div', '', 'repeater-identity');
+    identity.append(text('strong', item.name));
+    identity.append(text('div', item.id, 'muted'));
+    identity.title = `Empfangene Kennungen: ${item.tokens.join(', ')}`;
+    const signals = (item.observers || []).map(renderRepeaterSignal);
+    const details = text('div', '', 'repeater-details');
+    if (isArchived) details.append(text('div', 'Archiv · seit mindestens 8 Stunden ohne Empfang', 'muted'));
+    details.append(text('div', `${item.count.toLocaleString('de-DE')} Empfänge gesamt`));
+    details.append(text('div', `Zuletzt: ${new Date(item.last_seen * 1000).toLocaleString('de-DE')}`, 'muted'));
+    view.overview.replaceChildren(identity, ...signals, details);
+  });
+  renderRepeaterChoices(items);
+}
+
 async function loadRepeaters() {
   if (repeatersLoading || paused) return;
   repeatersLoading = true;
   const message = document.getElementById('repeaters-status');
   try {
-    const response = await fetch('/api/repeaters');
+    const response = await fetch('/api/repeaters?include_archived=true');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const {items} = await response.json();
+    const overview = await response.json();
     if (paused) return;
-    const results = document.getElementById('repeaters-results');
-    for (const item of items) {
-      const view = repeaterView(item);
-      const overviewState = JSON.stringify(item);
-      if (view.overviewState === overviewState) continue;
-      view.overviewState = overviewState;
-      const row = view.overview;
-      row.replaceChildren();
-      const identity = text('div', '', 'repeater-identity');
-      identity.append(text('strong', item.name));
-      identity.append(text('div', item.id, 'muted'));
-      identity.title = `Empfangene Kennungen: ${item.tokens.join(', ')}`;
-      const signals = (item.observers || []).map(renderRepeaterSignal);
-      const details = text('div', '', 'repeater-details');
-      details.append(text('div', `${item.count.toLocaleString('de-DE')} Empfänge gesamt`));
-      details.append(text('div', `Zuletzt: ${new Date(item.last_seen * 1000).toLocaleString('de-DE')}`, 'muted'));
-      row.append(identity, ...signals, details);
-    }
-    for (const [id, view] of repeaterViews) {
-      if (!items.some(item => item.id === id)) {
-        repeaterHistoryObserver?.unobserve(view.history);
-        view.loading?.controller.abort();
-        view.element.remove();
-        repeaterViews.delete(id);
-      }
-    }
-    items.forEach((item, index) => {
-      const view = repeaterViews.get(item.id);
-      if (results.children[index] !== view.element) results.insertBefore(view.element, results.children[index] || null);
-    });
-    renderRepeaterChoices(items);
-    message.textContent = items.length
-      ? `${items.length} Repeater / Hop-Kennungen · Stand: ${new Date().toLocaleTimeString('de-DE')}`
+    repeaterOverview = overview;
+    renderRepeaterResults();
+    message.textContent = overview.items.length
+      ? `${overview.items.length} Repeater / Hop-Kennungen in den letzten 8 Stunden · Stand: ${new Date().toLocaleTimeString('de-DE')}`
       : 'Keine direkten Repeater-Empfänge in den letzten 8 Stunden.';
   } catch (error) {
     message.textContent = `Repeater konnten nicht geladen werden: ${error.message}. Erneuter Versuch in 5 Sekunden; vorhandene Werte bleiben stehen.`;

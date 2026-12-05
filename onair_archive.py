@@ -794,7 +794,7 @@ class Archive:
                      **{key: value for key, value in zip(('origin_id', 'origin', 'status_at'), row[2:])
                         if value is not None}) for row in rows]
 
-    def repeaters(self, hours=8, include_observers=True):
+    def repeaters(self, hours=8, include_observers=True, *, include_archived=False):
         from onair_mqtt import node_label
         with self.connect() as db:
             db.row_factory = sqlite3.Row
@@ -804,9 +804,13 @@ class Archive:
             signals = db.execute('SELECT * FROM repeater_observer_signals').fetchall() if include_observers else []
             names = dict(db.execute('SELECT public_key,name FROM nodes'))
         items = repeater_summary(rows, names, node_label, policy)
+        archived = []
         # Resolve identities using all known tokens before filtering activity.
         if hours:
             since = time.time() - hours * 3600
+            if include_archived:
+                archived = [{key: item[key] for key in ('id', 'name', 'tokens', 'count', 'last_seen')}
+                            for item in items if item['last_seen'] < since and item['min_rssi'] is not None]
             items = [item for item in items if item['last_seen'] >= since]
         if include_observers:
             attach_observer_signals(items, [s for s in signals if not policy.is_ignored(s['origin_id'])])
@@ -814,13 +818,17 @@ class Archive:
                 for item in items:
                     item['observers'] = [signal for signal in item['observers']
                                          if signal['last_seen'] >= since]
-        return {'items': items}
+        return {'items': items, 'archived': archived} if include_archived else {'items': items}
 
-    def repeater_history(self, identity, hours=24, limit=500, *, now=None):
+    def repeater_history(self, identity, hours=24, limit=500, *, now=None, start=None, end=None):
         empty = {'items': [], 'has_more': False, 'total': 0, 'sampled': False}
-        since = (time.time() if now is None else now) - hours * 3600 if hours else 0
+        since = start
+        if since is None:
+            since = (time.time() if now is None else now) - hours * 3600 if hours else 0
         where = """FROM packets WHERE repeater_token = ? AND received >= ?
             AND json_extract(packet_json, '$.rssi') IS NOT NULL"""
+        if end is not None:
+            where += ' AND received < ?'
         with self.connect() as db:
             # Resolve tokens, read the bounds and stream the rows in the same snapshot.
             db.execute('BEGIN')
@@ -844,7 +852,8 @@ class Archive:
             if item is None:
                 return empty
             db.row_factory = None
-            params = [(token, since) for token in item['tokens']]
+            bounds = (since,) if end is None else (since, end)
+            params = [(token, *bounds) for token in item['tokens']]
             # A single token can stream in index order. Merge those streams
             # without asking SQLite to sort all matching rows across tokens.
             streams = [db.execute("""SELECT received, json_extract(packet_json, '$.rssi'),

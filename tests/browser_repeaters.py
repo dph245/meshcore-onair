@@ -145,7 +145,7 @@ def run(browser, width, height, theme, screenshots):
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     assert panel.evaluate("el => el.scrollWidth === el.clientWidth")
     assert page.locator('body').evaluate("el => getComputedStyle(el).display") == ('grid' if height <= 650 else 'flex')
-    assert page.locator('#repeaters-selection').evaluate(
+    assert page.locator('.repeater-selection-controls').evaluate(
         'el => el.getBoundingClientRect().bottom <= el.nextElementSibling.getBoundingClientRect().top')
     height_visible = chart.evaluate("""el => {
         const panel = el.closest('#panel-repeaters').getBoundingClientRect();
@@ -158,13 +158,22 @@ def run(browser, width, height, theme, screenshots):
         page.screenshot(path=screenshots / f'repeater-{width}x{height}-{theme}.png', animations='disabled')
 
     check_selection(page)
-    period = rows.first.locator('select')
-    assert period.locator('option').evaluate_all('(options) => options.map(opt => opt.value)') == ['1', '3', '24', '168', '0']
+    period = rows.first.locator('.repeater-period')
+    assert period.locator('option').evaluate_all('(options) => options.map(opt => opt.value)') == [
+        '1', '3', '24', '168', '0', 'custom',
+    ]
     for value in ['1', '3', '168', '0', '24']:
         period.select_option(value)
         page.wait_for_function('hours => repeaterViews.values().next().value.cache.has(hours)', arg=value)
         if value == '0':
             expect(rows.first.locator('.repeater-history > p').first).to_contain_text('3274 Messwerten')
+            observer = rows.first.get_by_label('Observer im RSSI-Verlauf', exact=True)
+            observer.select_option(index=1)
+            expect(chart.locator('path')).to_have_count(1)
+            expect(rows.first.locator('.repeater-history > p').first).to_contain_text('zeitlich verdichtet')
+            expect(rows.first.locator('.repeater-history > p').first).not_to_contain_text('3274')
+            observer.select_option(label='Alle Observer')
+            expect(chart.locator('path')).to_have_count(2)
     point = chart.locator('.noise-point').first
     point.focus()
     tooltip = rows.first.locator('.repeater-tooltip')
@@ -172,7 +181,7 @@ def run(browser, width, height, theme, screenshots):
     point = chart.locator('.noise-point').last
     point.dispatch_event('pointerover')
     expect(tooltip).to_contain_text('Nordstadt')
-    empty_period = rows.nth(2).locator('select')
+    empty_period = rows.nth(2).locator('.repeater-period')
     empty_period.select_option('1')
     expect(rows.nth(2).locator('.repeater-history > p').first).to_contain_text('Keine RSSI-Messwerte')
     state['history_error'] = True

@@ -686,7 +686,10 @@ werden können. Die Aliasauflösung in der Paketansicht bleibt unverändert.
 
 Eine Auswahlleiste über den Repeater-Zeilen zeigt „Alle“ und die einzelnen Repeater.
 Ein Klick auf einen Repeater wechselt von „Alle“ zur Einzelauswahl; weitere
-Repeater lassen sich hinzufügen und abwählen. Die Auswahl bleibt bei automatischen
+Repeater lassen sich hinzufügen und abwählen. „Alle“ beschränkt sich auf Repeater
+mit mindestens einem Empfang in den letzten acht Stunden. Unter „Archivierter
+Repeater“ lässt sich eine ältere Kennung mit RSSI-Messwerten einzeln anzeigen.
+Ihr Verlauf startet mit „Gesamtes Archiv“. Die Auswahl bleibt bei automatischen
 Aktualisierungen und Tabwechseln erhalten. Verläufe werden beim Annähern an den
 sichtbaren Bereich geladen. Die letzten zwei geladenen Zeiträume pro Repeater
 lassen sich wiederverwenden, bis sich die Empfangsstatistik ändert oder die
@@ -698,11 +701,15 @@ Observer werden anhand ihrer vollständigen ID getrennt; Empfänge ohne ID bleib
 unzugeordnet. Links erscheinen nur Observer, die diesen Repeater in den letzten
 8 Stunden empfangen haben. Ältere Messwerte bleiben im Verlauf erhalten.
 Die Statistiken je Observer werden einmalig aus dem Archiv aufgebaut (Schema 14). Rechts steht dauerhaft der RSSI-Verlauf aus dem
-Archiv (auf schmalen Bildschirmen darunter): letzte Stunde, drei Stunden, 24 Stunden (Standard), sieben Tage oder gesamtes Archiv.
+Archiv (auf schmalen Bildschirmen darunter): letzte Stunde, drei Stunden, 24 Stunden
+(Standard für aktuelle Repeater), sieben Tage, gesamtes Archiv oder „Von–bis“.
+„Von–bis“ verwendet die lokale Empfangszeit, einschließlich „Von“ und ausschließlich „Bis“.
 Jeder Observer erhält eine eigene Kurve mit Legende im gemeinsamen Diagramm;
 Messwerte verschiedener Observer werden nicht miteinander verbunden.
 Die Zuordnung erfolgt über die vollständige Observer-ID. Ältere Empfänge ohne ID
 erscheinen separat als „Unzugeordnet“.
+Über „Observer“ lässt sich je Repeater eine Kurve aus dem gewählten Zeitraum
+einblenden. „Alle Observer“ zeigt wieder sämtliche Kurven.
 Der Verlauf berücksichtigt alle Messwerte im gewählten Zeitraum. Bei mehr als
 500 Messwerten wird der gesamte Zeitraum in 125 Zeitabschnitte aufgeteilt;
 je Observer und Abschnitt bleiben der erste, letzte, niedrigste und höchste
@@ -716,8 +723,10 @@ einzelne Empfänge in diesem Verlauf nicht zusammen. `/api/repeater-history` ist
 der zugehörige Lese-Endpunkt. Mit `compact=true` liefert er `points` als
 `[received, rssi, observer_index]` und `observers` als Liste von
 `[origin_id, origin]`. `valid_for` gibt die Sekunden bis zum zeitbedingten
-Ablauf an und ist für leere Zeiträume sowie das gesamte Archiv `null`.
-Die bisherigen Abfragen liefern weiterhin `items`.
+Ablauf an und ist für leere Zeiträume, das gesamte Archiv und feste Zeiträume
+`null`. Für feste Zeiträume akzeptiert die API `start` (einschließlich) und
+`end` (ausschließlich) in Unix-Sekunden. `/api/repeaters?include_archived=true`
+ergänzt die aktuelle Liste um `archived`.
 Beim ersten Start wird automatisch eine indizierte Hop-Zuordnung
 in der Pakettabelle ergänzt und aus vorhandenen Archivdaten befüllt (Schema 4).
 

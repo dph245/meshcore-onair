@@ -325,6 +325,15 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
 [data-theme="dark"] .trace-snr-label { background: rgba(24, 32, 42, .96); color: #f4f7fa; }
 
 .repeater-selection{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 8px}.repeater-selection[hidden],.repeater-entry[hidden]{display:none}.repeater-selection button{max-width:100%;white-space:normal;overflow-wrap:anywhere;border-radius:6px}.repeater-selection button[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}.repeater-selection button:focus-visible{outline:2px solid var(--strong);outline-offset:3px}
+.repeater-selection-controls{display:grid;min-width:0;gap:6px 12px}
+#panel-repeaters .repeater-archive-picker{flex-flow:row wrap;align-items:center;gap:8px;max-width:100%}
+#repeaters-archived{width:min(100%,36ch);min-width:0}
+#panel-repeaters .repeater-history-controls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+#panel-repeaters .repeater-observer-filter{width:min(100%,24ch);min-width:0}
+#panel-repeaters .repeater-range{margin:8px 0}
+#panel-repeaters .repeater-range[hidden]{display:none}
+#panel-repeaters .repeater-range label{flex-direction:column;align-items:stretch}
+#panel-repeaters .repeater-range input{min-width:0;max-width:100%}
 
 .repeater-observer{font-weight:600;overflow-wrap:anywhere}.repeater-signal + .repeater-signal{border-top:1px solid var(--border);padding-top:12px}
 
@@ -978,6 +987,13 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #panel-repeaters > h2 { margin: 0; font-size: 15px; font-weight: 680; }
   #panel-repeaters p { margin: var(--ui-space-xs) 0 0; }
   #panel-repeaters .muted { color: var(--ui-muted); font-size: var(--ui-type-small); }
+
+  .repeater-selection-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  #panel-repeaters .repeater-archive-picker { grid-column: 2; grid-row: 1; margin-top: var(--ui-space-sm); }
+  #repeaters-archived { width: 25ch; }
 
   #repeaters-status,
   #panel-repeaters :is(.repeater-identity .muted, .repeater-details, .repeater-reading,

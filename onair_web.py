@@ -14,7 +14,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 import time
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Request, FastAPI, WebSocket, WebSocketDisconnect, Query, HTTPException, Path as PathParam
 import onair_mqtt
@@ -731,18 +731,21 @@ def trace_measurement(identity: int):
 
 
 @app.get("/api/repeaters")
-def list_repeaters():
-    return app.state.archive.repeaters()
+def list_repeaters(include_archived: bool = False):
+    return app.state.archive.repeaters(include_archived=include_archived)
 
 
 @app.get("/api/repeater-history")
 def repeater_history(identity: str = Query(..., pattern='^(?:[0-9a-fA-F]{2}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{64})$'),
-                     hours: int = Query(24, ge=0, le=8760), compact: bool = False):
-    if not compact:
-        return app.state.archive.repeater_history(identity.lower(), hours)
-
+                     hours: int = Query(24, ge=0, le=8760), compact: bool = False,
+                     start: Annotated[float | None, Query(ge=0, le=4102444800)] = None,
+                     end: Annotated[float | None, Query(ge=0, le=4102444800)] = None):
+    if (start is not None or end is not None) and (start is None or end is None or end <= start):
+        raise HTTPException(422, 'Von und Bis angeben. Bis muss nach Von liegen.')
     now = time.time()
-    result = app.state.archive.repeater_history(identity.lower(), hours, now=now)
+    result = app.state.archive.repeater_history(identity.lower(), hours, now=now, start=start, end=end)
+    if not compact:
+        return result
     observers = {}
     points = []
     items = result.pop('items')
@@ -750,7 +753,9 @@ def repeater_history(identity: str = Query(..., pattern='^(?:[0-9a-fA-F]{2}|[0-9
         observer = (item['origin_id'], item['origin'])
         points.append((item['received'], item['rssi'], observers.setdefault(observer, len(observers))))
     # The oldest reading survives sampling and is the first one to expire.
-    valid_for = max(0, items[0]['received'] + hours * 3600 - now) if items and hours else None
+    valid_for = None
+    if items and hours and start is None:
+        valid_for = max(0, items[0]['received'] + hours * 3600 - now)
     return JSONResponse(dict(result, points=points, observers=list(observers), valid_for=valid_for),
                         headers={'Cache-Control': 'no-store'})
 

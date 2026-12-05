@@ -15,17 +15,18 @@ const repeaterHistoryObserver = typeof IntersectionObserver === 'undefined' ? nu
   }, {rootMargin: '160px 0px'});
 
 function updateRepeaterSelection() {
+  const archived = archivedRepeaterPicker.value;
   let visible = 0;
   for (const [id, view] of repeaterViews) {
-    view.element.hidden = selectedRepeaters !== null && !selectedRepeaters.has(id);
+    view.element.hidden = archived ? id !== archived : selectedRepeaters !== null && !selectedRepeaters.has(id);
     if (!view.element.hidden) {
       visible += 1;
       loadRepeaterHistory(view);
     }
   }
   for (const [id, button] of repeaterChoices) {
-    button.setAttribute('aria-pressed', id === 'all'
-      ? selectedRepeaters === null : selectedRepeaters === null || selectedRepeaters.has(id));
+    button.setAttribute('aria-pressed', !archived && (id === 'all'
+      ? selectedRepeaters === null : selectedRepeaters === null || selectedRepeaters.has(id)));
   }
   document.getElementById('repeaters-selection-empty').hidden = !repeaterViews.size || visible > 0;
 }
@@ -45,11 +46,17 @@ function renderRepeaterChoices(items) {
       button = text('button', '', 'ui-control');
       button.type = 'button';
       button.addEventListener('click', () => {
+        const fromArchive = !!archivedRepeaterPicker.value;
         if (item.id === 'all') selectedRepeaters = null;
-        else if (selectedRepeaters === null) selectedRepeaters = new Set([item.id]);
+        else if (fromArchive || selectedRepeaters === null) selectedRepeaters = new Set([item.id]);
         else if (selectedRepeaters.has(item.id)) selectedRepeaters.delete(item.id);
         else selectedRepeaters.add(item.id);
-        updateRepeaterSelection();
+        if (fromArchive) {
+          archivedRepeaterPicker.value = '';
+          renderRepeaterResults();
+        } else {
+          updateRepeaterSelection();
+        }
       });
       repeaterChoices.set(item.id, button);
     }
@@ -61,42 +68,110 @@ function renderRepeaterChoices(items) {
   updateRepeaterSelection();
 }
 
-function repeaterView(item) {
+function repeaterView(item, isArchived) {
   let view = repeaterViews.get(item.id);
   if (!view) {
     const element = text('article', '', 'repeater-entry');
     const overview = text('div', '', 'repeater-row');
     const history = text('div', '', 'repeater-history');
+    const controls = text('div', '', 'repeater-history-controls');
     const label = text('label', 'RSSI-Verlauf · Zeitraum ');
-    const select = text('select', '', 'ui-control');
-    for (const [value, title] of [[1, 'Letzte Stunde'], [3, '3 Stunden'], [24, '24 Stunden'], [168, '7 Tage'], [0, 'Gesamtes Archiv']]) {
+    const select = text('select', '', 'ui-control repeater-period');
+    for (const [value, title] of [[1, 'Letzte Stunde'], [3, '3 Stunden'], [24, '24 Stunden'],
+      [168, '7 Tage'], [0, 'Gesamtes Archiv'], ['custom', 'Von–bis']]) {
       const option = text('option', title);
       option.value = value;
       select.append(option);
     }
-    select.value = '24';
+    select.value = isArchived ? '0' : '24';
     label.append(select);
+    const filterLabel = text('label', 'Observer ');
+    const observerFilter = text('select', '', 'ui-control repeater-observer-filter');
+    observerFilter.setAttribute('aria-label', 'Observer im RSSI-Verlauf');
+    observerFilter.append(new Option('Alle Observer', ''));
+    observerFilter.disabled = true;
+    filterLabel.append(observerFilter);
+    controls.append(label, filterLabel);
     const message = text('p', '', 'muted');
     message.setAttribute('role', 'status');
     const plot = text('div', '', 'noise-scroll');
     const tooltip = text('p', 'Messpunkt berühren, mit der Maus zeigen oder per Tab auswählen.', 'muted repeater-tooltip');
-    history.append(label, message, plot, tooltip);
+    history.append(controls, message, plot, tooltip);
     element.append(overview, history);
-    view = {element, overview, history, select, message, plot, tooltip, item, cache: new Map(),
+    view = {element, overview, history, select, observerFilter, message, plot, tooltip, item, cache: new Map(),
       nearViewport: !repeaterHistoryObserver};
+    history.insertBefore(repeaterRangeForm(view), message);
+    observerFilter.addEventListener('change', () => {
+      if (view.displayed && !view.loading) showRepeaterHistory(view, view.displayed);
+    });
     repeaterViews.set(item.id, view);
     if (repeaterHistoryObserver) {
       history.dataset.identity = item.id;
       repeaterHistoryObserver.observe(history);
     }
-    select.addEventListener('change', () => {
-      view.loading?.controller.abort();
-      view.loading = null;
-      loadRepeaterHistory(view, true);
-    });
   }
   view.item = item;
+  view.isArchived = isArchived;
   return view;
+}
+
+function repeaterRangeForm(view) {
+  const form = text('form', '', 'repeater-range');
+  form.hidden = true;
+  const dateField = caption => {
+    const label = text('label', caption);
+    const input = text('input', '', 'ui-control');
+    input.type = 'datetime-local';
+    input.required = true;
+    label.append(input);
+    form.append(label);
+    return input;
+  };
+  const from = dateField('Von (einschließlich)');
+  const to = dateField('Bis (ausschließlich)');
+  form.append(text('button', 'Anwenden', 'ui-control'));
+  const localValue = milliseconds => {
+    const date = new Date(milliseconds);
+    return new Date(milliseconds - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  const restart = () => {
+    view.loading?.controller.abort();
+    view.loading = null;
+    loadRepeaterHistory(view, true);
+  };
+  view.select.addEventListener('change', () => {
+    form.hidden = view.select.value !== 'custom';
+    if (!form.hidden && !from.value && !to.value) {
+      const last = view.isArchived ? view.item.last_seen * 1000 : Date.now();
+      const end = (Math.floor(last / 60000) + 1) * 60000;
+      from.value = localValue(end - 86400000);
+      to.value = localValue(end);
+    }
+    if (!form.hidden && !view.range) {
+      showRepeaterHistory(view, {items: [], range: null});
+      view.message.textContent = 'Zeitraum wählen und anwenden. Die Angaben verwenden lokale Empfangszeit.';
+    }
+    restart();
+  });
+  form.addEventListener('input', () => to.setCustomValidity(''));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const start = new Date(from.value).getTime() / 1000;
+    const end = new Date(to.value).getTime() / 1000;
+    if (!(start >= 0 && end <= 4102444800 && end > start)) {
+      to.setCustomValidity('Von und Bis prüfen. Bis muss nach Von liegen.');
+      to.reportValidity();
+      return;
+    }
+    if (localValue(start * 1000) !== from.value || localValue(end * 1000) !== to.value) {
+      to.setCustomValidity('Die gewählte lokale Uhrzeit existiert wegen der Zeitumstellung nicht.');
+      to.reportValidity();
+      return;
+    }
+    view.range = {start, end};
+    restart();
+  });
+  return form;
 }
 
 function repeaterHistoryVisible(view, explicit = false) {
@@ -107,8 +182,11 @@ function repeaterHistoryVisible(view, explicit = false) {
 async function loadRepeaterHistory(view, explicit = false) {
   if (!repeaterHistoryVisible(view, explicit)) return;
   const hours = view.select.value;
+  const range = hours === 'custom' ? view.range : null;
+  if (hours === 'custom' && !range) return;
+  const period = range ? `${range.start}/${range.end}` : hours;
   const revision = JSON.stringify([view.item.count, view.item.tokens]);
-  const cached = view.cache.get(hours);
+  const cached = view.cache.get(period);
   const started = performance.now();
   if (cached?.revision === revision && started < cached.expires) {
     showRepeaterHistory(view, cached.result);
@@ -119,7 +197,7 @@ async function loadRepeaterHistory(view, explicit = false) {
   view.loading = request;
   view.message.textContent = 'RSSI-Verlauf wird geladen …';
   try {
-    const query = new URLSearchParams({identity: view.item.id, hours, compact: 'true'});
+    const query = new URLSearchParams({identity: view.item.id, compact: 'true', ...(range || {hours})});
     const response = await fetch(`/api/repeater-history?${query}`, {signal: request.controller.signal});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
@@ -135,8 +213,9 @@ async function loadRepeaterHistory(view, explicit = false) {
     // Count changes cover new receptions (including late arrivals). The oldest
     // retained point determines when an otherwise unchanged time window expires.
     const expires = result.valid_for === null ? Infinity : started + (result.valid_for ?? 60) * 1000;
-    view.cache.delete(hours);
-    view.cache.set(hours, {revision, expires, result});
+    result.range = range;
+    view.cache.delete(period);
+    view.cache.set(period, {revision, expires, result});
     if (view.cache.size > 2) view.cache.delete(view.cache.keys().next().value);
     if (repeaterHistoryVisible(view, explicit)) showRepeaterHistory(view, result);
   } catch (error) {
@@ -146,19 +225,59 @@ async function loadRepeaterHistory(view, explicit = false) {
   }
 }
 
+function repeaterObserverSeries(filter, items) {
+  const series = new Map();
+  for (const sample of items) {
+    const key = JSON.stringify(sample.origin_id || null);
+    if (!series.has(key)) series.set(key, []);
+    series.get(key).push(sample);
+  }
+  const choices = [...series].map(([key, readings]) => {
+    const latest = readings[readings.length - 1];
+    return [key, latest.origin_id ? observerLabel(latest) : 'Unzugeordnet (ohne Observer-ID)'];
+  }).sort((a, b) => a[1].localeCompare(b[1], 'de'));
+  const selected = filter.value;
+  if (selected && !series.has(selected)) choices.push([selected, filter.selectedOptions[0].textContent]);
+  const signature = JSON.stringify(choices);
+  if (signature !== filter.dataset.options) {
+    const options = choices.map(([key, name]) => new Option(name, key));
+    filter.replaceChildren(new Option('Alle Observer', ''), ...options);
+    filter.value = selected;
+    filter.dataset.options = signature;
+  }
+  filter.disabled = !choices.length;
+  return series;
+}
+
 function showRepeaterHistory(view, result) {
-  const {items, sampled, total} = result;
-  const previous = view.displayed?.items;
+  const {sampled, total, range} = result;
+  if (view.displayed !== result) view.observerSeries = repeaterObserverSeries(view.observerFilter, result.items);
+  const selected = view.observerFilter.value;
+  const items = selected ? view.observerSeries.get(selected) || [] : result.items;
+  const previous = view.visibleSamples;
   if (view.chartName !== view.item.name || items.length !== previous?.length ||
       (items !== previous && items.some((p, i) => p.received !== previous[i].received || p.rssi !== previous[i].rssi ||
         p.origin_id !== previous[i].origin_id || p.origin !== previous[i].origin))) {
     renderRepeaterHistory(view, items);
   }
   view.displayed = result;
+  view.visibleSamples = items;
   view.chartName = view.item.name;
-  const message = items.length
-    ? `${sampled ? `${items.length} dargestellte Punkte aus ${total} Messwerten · gesamter Zeitraum, je Observer zeitlich verdichtet (erster/letzter Wert und Min/Max)` : `${items.length} Messwerte`} · lokale Empfangszeit · RSSI in dBm`
-    : 'Keine RSSI-Messwerte in diesem Zeitraum archiviert.';
+  let message;
+  if (items.length) {
+    const count = sampled
+      ? selected ? `${items.length} dargestellte Punkte · zeitlich verdichtet`
+        : `${items.length} dargestellte Punkte aus ${total} Messwerten · gesamter Zeitraum, je Observer zeitlich verdichtet (erster/letzter Wert und Min/Max)`
+      : `${items.length} Messwerte`;
+    message = `${count} · lokale Empfangszeit · RSSI in dBm`;
+  } else {
+    message = selected ? 'Keine RSSI-Messwerte für diesen Observer im gewählten Zeitraum.'
+      : 'Keine RSSI-Messwerte in diesem Zeitraum archiviert.';
+  }
+  if (range) {
+    const format = time => repeaterTimeFormat.format(time * 1000);
+    message += ` · ${format(range.start)} bis ${format(range.end)}`;
+  }
   if (view.message.textContent !== message) view.message.textContent = message;
 }
 

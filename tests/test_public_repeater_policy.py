@@ -135,6 +135,16 @@ class PublicRepeaterTests(unittest.TestCase):
                     ('packets', 'nodes', 'trace_measurement', 'trace_sample', 'trace_observation',
                      'repeater_pairs', 'observer_receptions', 'rf_neighbor_messages')}
 
+    def test_ignored_repeater_stays_private_in_archive_catalog_and_fixed_window(self):
+        query = dict(identity=HIDDEN, start=self.now - 600, end=self.now)
+        with patch('onair_archive.time.time', return_value=self.now + 86400):
+            catalog = self.api('/api/repeaters', include_archived=True)
+            self.assertIn(HIDDEN, {item['id'] for item in catalog['archived']})
+            self.assertTrue(self.api('/api/repeater-history', **query)['items'])
+            self.apply_policy()
+            self.assert_private(self.api('/api/repeaters', include_archived=True))
+            self.assertFalse(self.api('/api/repeater-history', compact=True, **query)['points'])
+
     def test_ignore_across_public_apis_and_previously_warmed_caches(self):
         window = dict(start=self.start, end=self.now)
         self.api('/api/repeater-neighbors/table')

@@ -1,5 +1,7 @@
 """Offline browser regression for viewport loading, History cache and chart interaction."""
+from datetime import datetime
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -10,22 +12,37 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                     args=['--no-sandbox', '--disable-dev-shm-usage'])
-        page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+        page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True, timezone_id='Europe/Berlin')
         errors, requests = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
         route_page(page, [])
         items = [dict(id=f'{i:04x}', name=f'Repeater {i:02d}', tokens=[f'{i:04x}'],
                       count=10, last_seen=NOW) for i in range(1, 25)]
+        archive_start = NOW // 60 * 60 - 86400 * 30
+        archive_end = archive_start + 60
+        archived = dict(id='aabb', name='Alter Repeater', tokens=['aabb'], count=3, last_seen=archive_end + 1)
 
         def api(route):
             url = urlparse(route.request.url)
             if url.path == '/api/repeaters':
-                route.fulfill(json={'items': items})
+                assert parse_qs(url.query) == {'include_archived': ['true']}
+                route.fulfill(json={'items': items, 'archived': [archived]})
             elif url.path == '/api/repeater-history':
                 query = parse_qs(url.query)
-                identity, hours = query['identity'][0], query['hours'][0]
+                identity = query['identity'][0]
+                hours = query.get('hours', [None])[0]
                 assert query.get('compact') == ['true']
                 requests.append((identity, hours))
+                if identity == archived['id']:
+                    points = [[archive_start, -82, 0], [archive_end, -95, 1], [archive_end + 1, -103, 2]]
+                    if hours is None:
+                        assert float(query['start'][0]) == archive_start
+                        assert float(query['end'][0]) == archive_end
+                        points = points[:1]
+                    route.fulfill(json=dict(points=points,
+                        observers=[['abcdef-east', 'Gleich'], ['abcdef-west', 'Gleich'], [None, None]],
+                        total=len(points), sampled=False, valid_for=None))
+                    return
                 offset = 100 if hours == '1' else 0
                 route.fulfill(json=dict(points=[[NOW - 20 - offset, -91, 0], [NOW - offset, -73, 1]],
                     observers=[['abcdef-east', 'East'], ['abcdef-west', 'West']],
@@ -39,7 +56,7 @@ def main():
         page.locator('#tab-repeaters').tap()
         rows = page.locator('.repeater-entry')
         expect(rows).to_have_count(24)
-        rows.first.locator('select').scroll_into_view_if_needed()
+        rows.first.locator('.repeater-period').scroll_into_view_if_needed()
         chart = rows.first.locator('.repeater-chart')
         expect(chart).to_be_visible()
         assert ('0018', '24') not in requests
@@ -62,12 +79,12 @@ def main():
         page.evaluate("window.saved = document.querySelector('.repeater-chart')")
         page.locator('#tab-live').tap()
         page.locator('#tab-repeaters').tap()
-        rows.first.locator('select').scroll_into_view_if_needed()
+        rows.first.locator('.repeater-period').scroll_into_view_if_needed()
         page.evaluate('loadRepeaters()')
         assert requests.count(('0001', '24')) == 1
         assert page.evaluate("saved === document.querySelector('.repeater-chart')")
 
-        hours = rows.first.locator('select')
+        hours = rows.first.locator('.repeater-period')
         hours.select_option('1')
         page.wait_for_function("repeaterViews.get('0001').cache.has('1')")
         assert requests.count(('0001', '1')) == 1
@@ -116,6 +133,54 @@ def main():
             await new Promise(resolve => setTimeout(resolve, 0));
             return staleHistorySignal.aborted && !view.cache.has('168') && view.displayed.items.length === 2;
         }""")
+
+        assert not any(identity == archived['id'] for identity, _ in requests)
+        picker = page.get_by_label('Archivierter Repeater')
+        picker.select_option(archived['id'])
+        row = page.locator('.repeater-entry:visible')
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text('Archiv · seit mindestens 8 Stunden ohne Empfang')
+        period = row.get_by_label('RSSI-Verlauf · Zeitraum')
+        expect(period).to_have_value('0')
+        period.scroll_into_view_if_needed()
+        points = row.locator('.repeater-chart circle')
+        observer = row.get_by_label('Observer im RSSI-Verlauf', exact=True)
+        expect(points).to_have_count(3)
+        observer.select_option(label='Gleich [abcdef-east]')
+        expect(points).to_have_count(1)
+        assert '-82 dBm' in points.first.get_attribute('aria-label')
+        observer.select_option(label='Gleich [abcdef-west]')
+        expect(points).to_have_count(1)
+        assert '-95 dBm' in points.first.get_attribute('aria-label')
+        observer.select_option(label='Unzugeordnet (ohne Observer-ID)')
+        expect(points).to_have_count(1)
+        assert '-103 dBm' in points.first.get_attribute('aria-label')
+        assert requests.count((archived['id'], '0')) == 1
+        period.select_option('custom')
+        start = row.get_by_label('Von (einschließlich)')
+        end = row.get_by_label('Bis (ausschließlich)')
+        local_value = lambda t: datetime.fromtimestamp(t, ZoneInfo('Europe/Berlin')).strftime('%Y-%m-%dT%H:%M')
+        start.fill(local_value(archive_start))
+        end.fill(local_value(archive_start))
+        row.get_by_role('button', name='Anwenden').tap()
+        assert end.evaluate('(field) => !field.validity.valid')
+        assert (archived['id'], None) not in requests
+        end.fill(local_value(archive_end))
+        row.get_by_role('button', name='Anwenden').tap()
+        expect(row.locator('.repeater-history > p').first).to_contain_text('Keine RSSI-Messwerte für diesen Observer')
+        expect(points).to_have_count(0)
+        observer.select_option(label='Alle Observer')
+        expect(points).to_have_count(1)
+        assert '-82 dBm' in points.first.get_attribute('aria-label')
+        assert row.locator('.repeater-range').evaluate('(form) => form.scrollWidth <= form.clientWidth')
+        period.select_option('0')
+        expect(points).to_have_count(3)
+        period.select_option('custom')
+        expect(points).to_have_count(1)
+        assert requests.count((archived['id'], None)) == 1
+        page.get_by_role('button', name='Repeater 01', exact=True).tap()
+        expect(picker).to_have_value('')
+        expect(row).to_contain_text('Repeater 01')
         assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
         assert not errors, errors
         browser.close()
