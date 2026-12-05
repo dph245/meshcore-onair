@@ -16,6 +16,41 @@ def check(page, expression):
     assert page.evaluate(expression), expression
 
 
+def desktop_layout(browser):
+    page = browser.new_page(viewport=dict(width=1366, height=768), color_scheme='dark')
+    route_page(page, [])
+    page.goto('http://live.test/')
+    hops = [f'{i:04x}' for i in range(18)]
+    receptions = [dict(packet(99, hops, hash_value='MULTI'), rssi=-107, snr=-3),
+                  dict(packet(100, hops, observer=3, hash_value='MULTI'), rssi=-87, snr=8)]
+    emit(page, [packet(i) for i in range(30)] + receptions, 'snapshot')
+    for width, height in [(1366, 768), (1920, 1080), (1366, 600), (1024, 480), (1366, 400), (1024, 360)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        for theme in ['dark', 'light']:
+            if page.locator('html').get_attribute('data-theme') != theme:
+                page.locator('#theme-toggle').click()
+            if height <= 650:
+                chrome = page.locator('main').bounding_box()['y']
+                assert chrome <= height * .15, (width, height, theme, chrome)
+                assert page.locator('.live-table-scroll').bounding_box()['height'] >= height * .60
+                assert page.locator('#pause').is_visible()
+                assert page.locator('#live-filter-reset').is_visible()
+            check(page, '''() => {
+                const table = document.querySelector('.live-table-scroll');
+                const header = table.querySelector('th');
+                const top = header.getBoundingClientRect().top;
+                table.scrollTop = 300;
+                const sticky = table.scrollTop > 0 && Math.abs(header.getBoundingClientRect().top - top) < 1;
+                table.scrollTop = 0;
+                const row = table.querySelector('.packet');
+                const offsets = index => [...row.cells[index].querySelectorAll('.live-reception-line')]
+                    .map(line => line.getBoundingClientRect().top).join();
+                return sticky && row.querySelectorAll('.packet-path-hop').length === 18
+                    && offsets(6) === offsets(7) && offsets(7) === offsets(9);
+            }''')
+    page.close()
+
+
 def policy_change_clears_public_buffer(browser):
     page = browser.new_page()
     route_page(page, [])
@@ -43,6 +78,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                     args=['--no-sandbox', '--disable-dev-shm-usage'])
+        desktop_layout(browser)
         page = browser.new_page(viewport=dict(width=1280, height=900), color_scheme='dark')
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))

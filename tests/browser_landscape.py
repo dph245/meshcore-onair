@@ -96,18 +96,21 @@ def main():
             assert not errors, errors
             print(f'{width}x{height}: all tabs, one-row shell, scroll, rotation, safe-area spacing and both map resizes passed', flush=True)
             page.close()
-        # Outside the new media query, computed geometry must equal the previous CSS.
+        # Outside short landscape, disabling that media query must leave geometry unchanged.
+        css = Path('static/style.css').read_text()
+        start = css.index(CSS_MARKER)
+        end = css.index('\n}', start) + len('\n}')
+        without_landscape = css[:start] + css[end:]
         for width,height in [(375,667),(390,844),(768,1024),(1440,900)]:
             page=browser.new_page(viewport=dict(width=width,height=height),has_touch=True)
             fixtures(page);page.goto('http://portrait.test/')
-            css=Path('static/style.css').read_text().split(CSS_MARKER)[0]
             for tab in ['live','map','meshlive','archive']:
                 page.locator('#tab-'+tab).tap();page.wait_for_timeout(100)
                 geometry='''()=>['header','.toolbar','.tabs','main','[role=tabpanel]:not([hidden])'].map(s=>{
                   const r=document.querySelector(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height]})'''
                 current=page.evaluate(geometry)
                 page.locator('link[href*="/static/style.css"]').evaluate('(e)=>e.disabled=true')
-                style=page.add_style_tag(content=css)
+                style=page.add_style_tag(content=without_landscape)
                 assert page.evaluate(geometry)==current,(width,height,tab)
                 page.locator('link[href*="/static/style.css"]').evaluate('(e)=>e.disabled=false')
                 style.evaluate('(e)=>e.remove()')

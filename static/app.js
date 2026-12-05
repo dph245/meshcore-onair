@@ -199,7 +199,7 @@ function receptionPath(packet) {
   container.append(text('div', direct ? `Restpfad · ${hops.length} Hops ausstehend` : `Empfangspfad · ${hops.length} Hops`, 'muted'));
   const chain = text('div', '', 'packet-path-chain');
   hops.forEach((hash, index) => {
-    if (index) chain.append(text('span', '→', 'muted'));
+    if (index) chain.append(text('span', '→', 'muted packet-path-arrow'));
     const hop = text('span', d.hop_labels?.[index] || hash, 'packet-path-hop');
     hop.title = `Hop ${index + 1} · Hash ${hash}`;
     if (direct && index === 0) {
@@ -221,14 +221,16 @@ function renderLiveGroup(group, filtered) {
   const fragment = document.createDocumentFragment();
   const p = group.latest, d = p.decoded, open = expanded.has(group.id);
   const receptions = receptionsBySnr(group.receptions);
-  const row = text('tr', '', 'packet');
+  const row = text('tr', '', open ? 'packet packet-expanded' : 'packet');
   const time = text('td', '');
   const toggle = text('button', `${open ? '▾' : '▸'} ${p.time}`, 'expand');
   toggle.setAttribute('aria-expanded', String(open));
   toggle.setAttribute('aria-label', `Paket ${p.observer_hash || p.number}: Details`);
   toggle.onclick = () => { open ? expanded.delete(group.id) : expanded.add(group.id); render(true, new Set([group.id])); };
   time.append(toggle); row.append(time);
-  for (const value of [d.payload_name, d.route_name]) row.append(text('td', value));
+  const type = text('td', '');
+  type.append(text('span', d.payload_name, 'live-packet-type'));
+  row.append(type, text('td', d.route_name, 'live-route'));
   row.append(text('td', scopeLabel(d)));
   const content = text('td', '', 'message');
   if (d.payload_name === 'GRP_TXT') {
@@ -273,10 +275,13 @@ function renderLiveGroup(group, filtered) {
   hopCount.title = d.payload_type === 9 ? 'Anzahl SNR-Messwerte' : [2, 3].includes(d.route_type) ? 'Noch ausstehende Repeater-Hops' : 'Aufgezeichnete Repeater-Hops';
   row.append(rssiCell, snrCell, hopCount);
   const repeats = text('td', '');
-  const hashLabel = text('div', `${p.observer_hash?.slice(0, 6) || 'ohne Hash'} · ${group.count} ${group.count === 1 ? 'Empfang' : 'Empfänge'}`, 'live-reception-line');
+  const hashLabel = text('div', '', 'live-reception-line live-reception-summary');
+  hashLabel.append(text('span', p.observer_hash?.slice(0, 6) || 'ohne Hash', 'live-hash'),
+    ` · ${group.count} ${group.count === 1 ? 'Empfang' : 'Empfänge'}`);
   hashLabel.title = `${p.observer_hash || 'ohne Hash'} · Empfangsbeobachtungen über alle Observer, keine Anzahl von Weiterleitungen`;
   if (group.count === 1) {
-    const observer = text('span', ` via Observer ${observerLabel(p, true)}`, 'muted');
+    hashLabel.classList.add('live-reception-single');
+    const observer = text('span', ` via Observer ${observerLabel(p, true)}`, 'muted live-observer');
     observer.title = observerLabel(p);
     hashLabel.append(observer);
   }
@@ -289,7 +294,8 @@ function renderLiveGroup(group, filtered) {
     const hopList = text('div', '', 'muted');
     hopList.title = 'Empfänge nach SNR absteigend (maximal 50); Messwerte in den RSSI- und SNR-Spalten';
     for (const reception of receptions) {
-      const hop = text('div', `${receptionLastHop(reception)} via Observer ${observerLabel(reception, true)}`, 'live-reception-line');
+      const hop = text('div', receptionLastHop(reception), 'live-reception-line');
+      hop.append(text('span', ` via Observer ${observerLabel(reception, true)}`, 'live-observer'));
       rssiCell.append(text('div', measurement(reception.rssi, 'dBm'), 'live-reception-line'));
       const snr = text('div', '', 'live-reception-line');
       snr.append(snrMeasurement(reception.snr));
@@ -309,7 +315,7 @@ function renderLiveGroup(group, filtered) {
       const receptionSummary = text('div', `#${reception.number} · ${reception.time} · ${decoded.route_name} · ${measurement(reception.rssi, 'dBm')} · `);
       receptionSummary.append(snrMeasurement(reception.snr));
       block.append(receptionSummary);
-      const observer = text('div', `Observer: ${observerLabel(reception, true)}`);
+      const observer = text('div', `Observer: ${observerLabel(reception, true)}`, 'live-observer');
       observer.title = observerLabel(reception);
       block.append(observer);
       const path = receptionPath(reception);
@@ -399,13 +405,15 @@ function render(force = false, changedIds = null) {
     renderRaw();
   }
   renderLiveTable(changedIds);
-  document.getElementById('counts').textContent = `${displayedGroups.length} Paketgruppen · ${displayedStatus.received || 0} RX seit Start · ${displayedStatus.dropped || 0} bei Überlast verworfen`;
+  const counts = document.getElementById('counts');
+  let summary = `${displayedGroups.length} Paketgruppen · ${displayedStatus.received || 0} RX seit Start · ${displayedStatus.dropped || 0} bei Überlast verworfen`;
   if (displayedStatus.archive) {
-    document.getElementById('counts').textContent += ` · ${displayedStatus.archive.saved} archiviert seit Start`;
+    summary += ` · ${displayedStatus.archive.saved} archiviert seit Start`;
     if (displayedStatus.archive.error || displayedStatus.archive.dropped) {
-      document.getElementById('counts').textContent += ` · Archivproblem: ${displayedStatus.archive.error || ''} · ${displayedStatus.archive.dropped} verworfen`;
+      summary += ` · Archivproblem: ${displayedStatus.archive.error || ''} · ${displayedStatus.archive.dropped} verworfen`;
     }
   }
+  if (counts.textContent !== summary) counts.textContent = summary;
 }
 liveFilter.addEventListener('input', () => render(true));
 liveObserver.addEventListener('change', () => render(true));
@@ -415,14 +423,20 @@ document.getElementById('live-filter-reset').onclick = () => {
   render(true);
   liveFilter.focus();
 };
-function connection() {
+function renderConnection() {
   const online = socket.readyState === WebSocket.OPEN;
   const connected = online && status.connected;
   const node = document.getElementById('connection');
-  const label = online ? (connected ? '● MQTT verbunden · Live' : '● MQTT getrennt · warte auf Verbindung') : '● WebSocket getrennt · verbinde erneut …';
+  const label = online
+    ? (connected ? `● MQTT verbunden · ${paused ? 'Ansicht pausiert' : 'Live'}` : '● MQTT getrennt · warte auf Verbindung')
+    : '● WebSocket getrennt · verbinde erneut …';
   if (node.textContent !== label) node.textContent = label;
   const className = connected ? 'online' : 'offline';
   if (node.className !== className) node.className = className;
+  return connected;
+}
+function connection() {
+  const connected = renderConnection();
   if (!document.getElementById('panel-observer-status').hidden) {
     renderObserverStatus(status.observer_activity || {}, status.noise_observers || [],
                          status.radio_observers || [], Boolean(connected));
@@ -518,6 +532,7 @@ document.getElementById('pause').onclick = event => {
   window.TraceComparison?.sync();
   event.target.textContent = paused ? 'Live fortsetzen' : 'Ansicht pausieren';
   event.target.setAttribute('aria-pressed', String(paused));
+  renderConnection();
   if (!paused) {
     render();
     if (!document.getElementById('panel-observers').hidden) loadObservers();

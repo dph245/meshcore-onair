@@ -1,5 +1,49 @@
 # Projektstand
 
+## Desktop Live View, Redesign Phase 1
+
+Stand 05.12.2026. Ab 951 CSS-Pixeln verwendet die Live-Ansicht die
+Petrolpalette der mobilen Observer-Oberfläche mit zentralen Farb- und
+Typografievariablen in `static/style.css`. Kopfbereich, Statistikzeile,
+Navigation und Filter sind kompakter. Die Tabelle behält ihre zehn
+Spalten und den fixierten Kopf. Blaue Hop-Markierungen, violette
+Observer-Angaben und bündige RSSI-/SNR-Zeilen erleichtern die Zuordnung
+mehrerer Empfänge. Der gemeinsame Kopfbereich und die Navigation
+erscheinen im selben Stil auch in den übrigen Desktop-Tabs.
+
+`static/index.html` kennzeichnet den anfänglichen Pausezustand.
+`static/app.js` versieht die bestehende Live-Ausgabe mit Stilklassen
+und zeigt bei aktiver Pause weiterhin den MQTT-Verbindungszustand.
+Die Regeln für den gemeinsamen Seitenrahmen prüfen die direkten
+Ansichtselemente. Dadurch lösen neue Tabellenzeilen weniger
+Stilberechnungen aus.
+Die Abnahme der Darstellung in Chromium umfasst Light und Dark bei
+1366 × 768 und 1920 × 1080 Pixeln, alle Pakettypen, Einzel- und
+Mehrfachempfänge sowie Pfade mit 18 Hops. Die lokale WebSocket-Regression
+verwendet synthetische Empfänge. Bei 500 Paketgruppen sank im lokalen
+Chromium die Laufzeit je Aktualisierung inklusive Layout von 8,75 ms
+auf 4,95 ms (Median der drei Laufmediane, je 80 Änderungen bei
+1366 × 768). Der Browser lud dieselben Ressourcen.
+
+Bei niedrigen Desktop-Fenstern bis 650 CSS-Pixel Höhe stehen Titel,
+MQTT-Status, Zähler und Bedienelemente in einer Zeile. Darunter bleibt
+die Navigation einzeilig und lässt sich bei Bedarf horizontal scrollen.
+Kompaktere Filter geben der Tabelle zusätzlichen Platz.
+
+Die Live-Ansicht ist als Designreferenz für weitere Desktop-Ansichten
+freigegeben. Die gemeinsamen Tokens und die einzeln verwendbaren
+Komponentenklassen sind in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+dokumentiert. Der Chromium-Vergleich von 136 Ansichts- und
+Zustandspaaren ergab dieselbe Geometrie und dieselben geprüften
+CSS-Werte für beide Themes, einschließlich des Kompaktmodus.
+
+Die Produktionsabnahme am 05.12.2026 verwendete das lokale Frontend
+mit dem laufenden öffentlichen WebSocket. Ein Snapshot und vier
+fortlaufende Deltas lieferten sechs neue Empfänge. Der RX-Zähler
+stieg von 59 389 auf 59 395 und der Archivzähler von 60 539 auf
+60 546. Sowohl die laufende Anzeige als auch Pause und Fortsetzen
+wurden mit diesem Empfang geprüft.
+
 ## OnAir Mobile, Sprint 6
 
 Stand 30.11.2026. Technische Gesamtabnahme unter Feature-Freeze. Ein

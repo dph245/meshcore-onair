@@ -19,6 +19,7 @@
 - Tests lassen sich mit `.venv/bin/python -m unittest discover -s tests -v`
   sowie den Deno- und Chromium-Skripten unter `tests/` ausführen.
   Der aktuelle Arbeitsstand steht in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+- Die freigegebene Desktop-Designbasis steht in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 - Schema 18 projektiert TRACE-Empfänge inkrementell in
   `onair_trace_history.py`. Der Archivschreiber nutzt `packets_kind_id`
   für den wiederaufnehmbaren Backfill; maßgeblich sind Rohpaket-ID, Protokollfolge
