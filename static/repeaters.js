@@ -42,7 +42,7 @@ function renderRepeaterChoices(items) {
   entries.forEach((item, index) => {
     let button = repeaterChoices.get(item.id);
     if (!button) {
-      button = text('button', '');
+      button = text('button', '', 'ui-control');
       button.type = 'button';
       button.addEventListener('click', () => {
         if (item.id === 'all') selectedRepeaters = null;
@@ -68,7 +68,7 @@ function repeaterView(item) {
     const overview = text('div', '', 'repeater-row');
     const history = text('div', '', 'repeater-history');
     const label = text('label', 'RSSI-Verlauf · Zeitraum ');
-    const select = document.createElement('select');
+    const select = text('select', '', 'ui-control');
     for (const [value, title] of [[1, 'Letzte Stunde'], [3, '3 Stunden'], [24, '24 Stunden'], [168, '7 Tage'], [0, 'Gesamtes Archiv']]) {
       const option = text('option', title);
       option.value = value;
@@ -79,7 +79,7 @@ function repeaterView(item) {
     const message = text('p', '', 'muted');
     message.setAttribute('role', 'status');
     const plot = text('div', '', 'noise-scroll');
-    const tooltip = text('p', 'Messpunkt berühren, mit der Maus zeigen oder per Tab auswählen.', 'muted');
+    const tooltip = text('p', 'Messpunkt berühren, mit der Maus zeigen oder per Tab auswählen.', 'muted repeater-tooltip');
     history.append(label, message, plot, tooltip);
     element.append(overview, history);
     view = {element, overview, history, select, message, plot, tooltip, item, cache: new Map(),
@@ -201,7 +201,8 @@ function renderRepeaterHistory(view, samples) {
   for (const [index, identity] of [...series.keys()].sort().entries()) {
     const readings = series.get(identity);
     const observer = identity ? observerLabel(readings[readings.length - 1], true) : 'Unzugeordnet (ohne Observer-ID)';
-    const color = colors[index % colors.length];
+    const colorIndex = index % colors.length;
+    const color = `var(--repeater-series-${colorIndex + 1}, ${colors[colorIndex]})`;
     const dash = ['', '8 4', '2 4', '8 3 2 3'][Math.floor(index / colors.length) % 4];
     const entry = text('span', '', 'repeater-legend-entry');
     const swatch = svg('svg', {width: 32, height: 12, 'aria-hidden': 'true'});

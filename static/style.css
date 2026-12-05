@@ -569,18 +569,18 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
 }
 
 @media (min-width: 951px) {
-  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) {
+  body:has(> main > :is(#panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
 
-  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) > main {
+  body:has(> main > :is(#panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > main {
     flex: 1;
     min-height: 0;
   }
 
-  body:has(> main > :is(#panel-observer-status, #panel-observers):not([hidden])) > :not(main) {
+  body:has(> main > :is(#panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > :not(main) {
     flex-shrink: 0;
   }
 
@@ -962,11 +962,132 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #observers-results td { vertical-align: top; }
   #observers-results td:nth-child(n+3):not(:has(strong)) { color: var(--ui-muted); }
   #observers-results tbody tr:hover { background: var(--ui-press); }
+
+  #panel-repeaters:not([hidden]) {
+    height: 100%;
+    overflow: auto;
+    padding: var(--ui-space-md) var(--ui-gutter);
+    border-bottom: 0;
+    --repeater-series-1: var(--ui-observer);
+    --repeater-series-2: var(--ui-path);
+    --repeater-series-3: var(--ui-warning);
+    --repeater-series-4: var(--ui-accent);
+    --repeater-series-5: var(--ui-ink);
+  }
+
+  #panel-repeaters > h2 { margin: 0; font-size: 15px; font-weight: 680; }
+  #panel-repeaters p { margin: var(--ui-space-xs) 0 0; }
+  #panel-repeaters .muted { color: var(--ui-muted); font-size: var(--ui-type-small); }
+
+  #repeaters-status,
+  #panel-repeaters :is(.repeater-identity .muted, .repeater-details, .repeater-reading,
+                       .repeater-signal .muted, .repeater-chart text, .repeater-tooltip) {
+    font-family: var(--ui-mono);
+    font-size: var(--ui-type-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #repeaters-selection.ui-filters {
+    align-content: start;
+    max-height: 112px;
+    margin: var(--ui-space-sm) 0 0;
+    padding: 0;
+    gap: var(--ui-space-xs);
+    overflow: auto;
+    scrollbar-color: var(--ui-control-border) var(--ui-canvas);
+    scrollbar-width: thin;
+  }
+  #repeaters-selection button {
+    display: block;
+    max-width: min(100%, 32ch);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: start;
+  }
+  #repeaters-selection button[aria-pressed="true"] {
+    border-color: var(--ui-accent);
+    background: var(--ui-mint);
+    color: var(--ui-accent);
+  }
+
+  #repeaters-selection .ui-control:focus-visible {
+    outline-color: var(--ui-accent);
+    outline-offset: -3px;
+  }
+
+  #repeaters-results { display: grid; gap: var(--ui-space-sm); }
+  #repeaters-results:not(:empty) { margin-top: var(--ui-space-sm); }
+
+  #panel-repeaters .repeater-entry {
+    grid-template-columns: minmax(245px, 26%) minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--ui-rule);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+  }
+
+  #panel-repeaters .repeater-row { gap: 0; line-height: inherit; }
+  #panel-repeaters .repeater-row > * { padding: var(--ui-space-xs) var(--ui-space-md); }
+  #panel-repeaters .repeater-row > * + * {
+    border-top: 1px solid var(--ui-rule);
+  }
+
+  #panel-repeaters .repeater-identity {
+    background: var(--ui-press);
+    border-start-start-radius: var(--ui-radius);
+  }
+
+  #panel-repeaters .repeater-identity strong { color: var(--ui-repeater); }
+  #panel-repeaters :is(.repeater-observer, .repeater-legend-entry) { color: var(--ui-observer); }
+  #panel-repeaters .repeater-signal {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: var(--ui-space-sm);
+  }
+
+  #panel-repeaters .repeater-signal > :is(.signal-track, .muted) { grid-column: 1 / -1; }
+  #panel-repeaters .repeater-reading { color: var(--ui-path); }
+
+  #panel-repeaters .signal-track {
+    height: 9px;
+    margin: 4px 0 5px;
+    background-color: var(--ui-press);
+    background-image: linear-gradient(to right, var(--ui-control-border) 1px, transparent 1px);
+  }
+
+  #panel-repeaters .signal-fill { background: var(--ui-path); }
+  #panel-repeaters .signal-marker { inset-block: -2px; background: var(--ui-ink); }
+  #panel-repeaters .signal-marker.min_rssi { background: var(--ui-warning); }
+
+  #panel-repeaters .repeater-history {
+    align-self: stretch;
+    padding: var(--ui-space-xs) var(--ui-space-md);
+    border-inline-start: 1px solid var(--ui-rule);
+  }
+
+  #panel-repeaters .repeater-history label { flex-direction: row; font-weight: 620; }
+  #panel-repeaters .noise-scroll:empty { display: none; }
+  #panel-repeaters .repeater-legend {
+    gap: var(--ui-space-xs) 16px;
+    margin: var(--ui-space-xs) 0 0;
+    font-size: var(--ui-type-small);
+  }
+  #panel-repeaters .repeater-legend-entry { min-width: 0; }
+  #panel-repeaters .repeater-legend-entry svg { flex: none; }
+
+  #panel-repeaters .repeater-chart text { fill: var(--ui-muted); font-size: 15px; }
+  #panel-repeaters .noise-grid { stroke: var(--ui-rule); }
+  #panel-repeaters .noise-point { fill: var(--ui-surface); }
+  #panel-repeaters .noise-point:is(:hover, :focus) { fill: var(--ui-ink); }
+  #panel-repeaters .repeater-tooltip { min-height: 1.45em; overflow-wrap: anywhere; }
 }
 
 /* Compact desktop chrome for the redesigned views. */
 @media (min-width: 951px) and (max-height: 650px) {
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) {
     --ui-gutter: 12px;
     --ui-control-height: 25px;
     --ui-control-padding: 2px 7px;
@@ -980,7 +1101,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
       "footer footer";
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > header {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > header {
     grid-area: header;
     min-height: 0;
     max-width: 44vw;
@@ -989,9 +1110,9 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     background: var(--ui-canvas);
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > header h1 { font-size: 15px; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > header h1 { font-size: 15px; }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .toolbar {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > .toolbar {
     grid-area: toolbar;
     min-width: 0;
     gap: 8px;
@@ -999,7 +1120,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     border-bottom: 1px solid var(--ui-rule);
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) :is(#connection, #counts) {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) :is(#connection, #counts) {
     min-width: 0;
     overflow: auto;
     white-space: nowrap;
@@ -1007,15 +1128,15 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     font-size: 11px;
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) #connection { padding: 2px 6px; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) #connection { padding: 2px 6px; }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) .ui-control {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) .ui-control {
     font-size: var(--ui-type-small);
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) #pause { min-width: 0; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) #pause { min-width: 0; }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .tabs {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > .tabs {
     grid-area: tabs;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1024,14 +1145,14 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     padding: 0 var(--ui-gutter);
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > .tabs > [role="tab"] {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > .tabs > [role="tab"] {
     flex-shrink: 0;
     padding: 2px 6px;
   }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > main { grid-area: main; }
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > main { grid-area: main; }
 
-  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers):not([hidden])) > footer {
+  body:has(> main > :is(#panel-live, #panel-raw, #panel-observer-status, #panel-observers, #panel-repeaters):not([hidden])) > footer {
     grid-area: footer;
     padding: 4px var(--ui-gutter);
     font-family: var(--ui-sans);
@@ -1043,4 +1164,28 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #observers-select > label { flex-direction: row; align-items: center; white-space: nowrap; }
   #observers-select > label > select { min-width: 0; }
   #observers-results .ui-table :is(th, td) { padding-block: 4px; }
+
+  #panel-repeaters:not([hidden]) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+    align-items: baseline;
+    column-gap: var(--ui-space-md);
+    padding-block-start: 5px;
+  }
+
+  #panel-repeaters > :not(h2, #repeaters-status) { grid-column: 1 / -1; }
+  #repeaters-status { grid-area: 1 / 2; }
+  #panel-repeaters p { margin-top: 2px; }
+  #panel-repeaters > p.muted { font-size: calc(var(--ui-type-small) - 1px); }
+  #repeaters-selection.ui-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+  }
+  #repeaters-selection button { flex: none; }
+  #panel-repeaters .noise-scroll:not(:empty) { display: flex; flex-direction: column-reverse; }
+  #panel-repeaters .repeater-chart { width: min(100%, 740px); min-width: 0; }
 }

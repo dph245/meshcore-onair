@@ -73,6 +73,7 @@ tests/*
 !tests/browser_admin.py
 !tests/browser_admin_passkey.py
 !tests/browser_repeater_history.py
+!tests/browser_repeaters.py
 
 !tests/test_map_visibility.py
 !tests/test_map_visibility_ui.js

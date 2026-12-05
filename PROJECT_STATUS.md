@@ -1,5 +1,73 @@
 # Projektstand
 
+## Desktop Repeater, Redesign Phase 4
+
+Stand 05.12.2026. Ab 951 CSS-Pixeln verwendet „Repeater“ die
+freigegebenen Tokens aus [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+Die Übersichten mit Repeater- und Observer-Daten verwenden dieselben
+Flächen und Zeilentrenner wie die Desktop-Tabellen. Petrol kennzeichnet
+Auswahl und Repeater-Namen, Violett die Observer und Blau die
+RSSI-Balken. Zeit, Kennung und Messwerte sind in Monospace gesetzt.
+Die Auswahl scrollt bei vielen Einträgen. Lange Namen erscheinen
+vollständig in der Übersicht und im Tooltip der Auswahl.
+
+Bei maximal 650 CSS-Pixeln Fensterhöhe verwendet der Tab den kompakten
+Kopfbereich. Status und Titel teilen sich eine Zeile. Die Auswahl
+scrollt einzeilig, der Inhalt separat. Der RSSI-Verlauf beginnt über
+der Legende. Alle bestehenden Zeiträume und die Diagrammbedienung
+sind verfügbar.
+
+### Chromium-Vorschauen und Repeater-Prüfung
+
+Sechs PNGs für 1366 × 768, 1920 × 1080 und 1366 × 400 liegen jeweils
+in Light und Dark zur visuellen Abnahme vor. Erzeugung mit
+`.venv/bin/python tests/browser_repeaters.py --screenshots VERZEICHNIS`.
+Der Browsertest prüft Einzel- und Mehrfachauswahl, „Alle“, leere sowie
+veraltete Auswahl, alle fünf Zeiträume, unbekannte und mehrdeutige
+Hop-Kennungen, lange Namen, fehlende RSSI-Werte und nicht zugeordnete
+Empfänge. Er deckt leere und verdichtete Verläufe, Ladefehler,
+Tastaturfokus, Messpunktanzeige und Pausieren/Fortsetzen ab. Der
+bestehende History-Test prüft zusätzlich die verzögerte Abfrage,
+Cache, Zeitfensterablauf, aktualisierte Daten und eine verspätete
+Antwort nach dem Zeitraumwechsel.
+
+### Vorher-Nachher-Vergleich
+
+Vergleich mit Phase 3 (`b06a631`) in Chromium. Geprüft wurden alle
+übrigen Desktop-Tabs in den drei Abnahmegrößen sowie alle Tabs bei
+390 × 844 und 844 × 390, jeweils in beiden Themes. Von 174
+geschützten Bildpaaren waren 154 pixelgleich. In den übrigen
+20 Paaren wichen 4 bis 38 Pixel ab, bei identischen geprüften Layout-
+und CSS-Werten. Die eigenständige Oberfläche unter `/mobile` war in
+beiden schmalen Formaten und beiden Themes pixelgleich. Bei
+1366 × 400 liegen in beiden Themes 134 CSS-Pixel des ersten
+RSSI-Diagramms direkt im sichtbaren Bereich. Vor Phase 4 begann das
+Diagramm unterhalb des ersten Bildausschnitts.
+
+### Regressionstests und bekannte Timeouts
+
+314 Python-Tests und 18 Deno-Skripte bestanden. Die sechs Asset-Tests
+bestanden auch mit den finalen Frontend-Dateien. Der Repeater-
+Browsertest bestand in allen sechs Konfigurationen. Die 22 bestehenden
+Chromium-Skripte sind vollständig abgedeckt. Die mobilen Live- und
+Archivtests bestanden mit `PYTHONPATH=.`. Die Kartenauswahl bestand
+in vier Fenstergrößen. Der Sammellauf erreichte beim letzten
+1.600-Knoten-Szenario sein äußeres Zeitlimit von 165 Sekunden.
+Das ausstehende Querformat 844 × 390 bestand im Einzellauf.
+Der bekannte sporadische MeshLive-Timeout beim Warten auf die
+Canvas-Zeichnung nach einem Snapshot trat in Phase 4 nicht auf.
+
+### Produktivabnahme im Lesemodus
+
+Lokales Chromium nutzte die finalen Frontend-Dateien am öffentlichen
+Produktions-WebSocket und an den GET-Endpunkten für Übersicht und
+RSSI-Verlauf. Bei 1366 × 400 zeigte es 164 Repeater und Hop-Kennungen
+und 25 RSSI-Punkte im geprüften Stundenfenster. Kennung, aktueller
+RSSI und Anzahl der Punkte entsprachen den Antworten. Einzel- und
+Mehrfachauswahl, leere Auswahl, „Alle“ und der Messpunktfokus
+funktionierten mit den Produktionsdaten. Phase 4 liegt lokal zur
+visuellen Abnahme vor.
+
 ## Desktop Observer, Redesign Phase 3
 
 Stand 05.12.2026. „Observer“ und „Observer A / B“ übernehmen ab
