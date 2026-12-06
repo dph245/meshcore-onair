@@ -329,6 +329,28 @@ class PublicRepeaterTests(unittest.TestCase):
         self.assertEqual(row['latitude'], NEW_LAT)
         self.assertIsNone(row['last_seen'])
 
+    def test_short_peer_addresses_are_published_as_ambiguous(self):
+        self.apply_policy()
+        short = HIDDEN[:2]
+        text_raw = '0a00' + short * 2 + 'aabb' + '77' * 16
+        anon_raw = '1e00' + short + VISIBLE + 'aabb' + '77' * 16
+        for raw, addresses, hash_ in (
+            (text_raw, {'destination': short, 'sender': short}, 'A001'),
+            (anon_raw, {'destination': short}, 'A002'),
+        ):
+            packet = build_packet(dict(raw=raw, direction='rx', origin_id=VISIBLE, hash=hash_))
+            with self.archive.connect() as db:
+                self.archive._write(db, [packet.to_dict()])
+            item, = self.api('/api/archive', observer_hash=hash_)['items']
+            published = item['packet']
+            self.assertEqual(published['raw_hex'], raw)
+            self.assertEqual(published['decoded']['payload_hex'], packet.decoded['payload_hex'])
+            self.assertEqual(published['decoded']['ambiguous_peer_addresses'], addresses)
+            self.assertIn('Adresshash mehrdeutig', published['decoded']['payload_summary'])
+            fields = published['decoded']['payload_fields']
+            self.assertEqual(sum('mehrdeutig' in f['value'] for f in fields), len(addresses))
+            self.assert_private(published)
+
     def test_padded_observer_identity_is_filtered_without_altering_archive(self):
         self.apply_policy()
         padded = f' {HIDDEN.upper()} '
@@ -402,6 +424,13 @@ class PublicWebSocketTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(HIDDEN_NAME, json.dumps(frame))
             signal = await self.frame(mobile, lambda payload: bool(payload.get('channels')))
             self.assertEqual(set(signal['channels']), {'Public'})
+            raw = '0a00' + token[:2] + 'eeee' + '77' * 16
+            dashboard.accept_packet(build_packet(dict(raw=raw, direction='rx', origin_id=VISIBLE)))
+            frame = await self.frame(stream, lambda payload: bool(payload.get('receptions')))
+            published, = frame['receptions']
+            self.assertEqual(published['raw_hex'], raw)
+            self.assertEqual(published['decoded']['ambiguous_peer_addresses'], {'destination': token[:2]})
+            self.assertIn('Adresshash mehrdeutig', frame['raw_packets'][0])
         finally:
             pump.cancel()
             with suppress(asyncio.CancelledError):

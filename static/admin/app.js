@@ -70,6 +70,84 @@
     ? `${coordinates(point)} · ${point.valid_from == null ? 'Gesamte Historie' : 'ab ' + formatTime(point.valid_from)}`
     : 'Keine Überschreibung';
   const source = {advert: 'ADVERT', manual: 'Manuelle Referenz', override: 'Standortüberschreibung'};
+  const packetRules = {
+    observer_ignored: 'Observer ignoriert',
+    flood_hop: 'Geschützter Flood-Hop',
+    routing_hop: 'Geschützter Routing-Hop',
+    advert_identity: 'Geschützte ADVERT-Identität',
+    trace_invalid: 'Ungültige TRACE-Flags',
+    trace_hop: 'Geschützter TRACE-Hop',
+    discovery_identity: 'Geschützte Discovery-Identität',
+    peer_sender_key: 'Geschützter Absenderschlüssel',
+    peer_unknown_version: 'Geschützte Adresse bei unbekannter Payload-Version',
+    position_override: 'Standort überschrieben, ursprüngliche Paketbytes ausgeblendet',
+  };
+  const packetResults = el('admin-packet-results');
+  const packetMore = el('admin-packet-more');
+  let packetRequest, packetQuery, packetBefore;
+
+  function appendPacket(packet) {
+    const row = make('tr');
+    const reception = make('td', formatTime(new Date(packet.received_at).getTime() / 1000));
+    reception.append(make('div', packet.observer || 'Unbekannter Observer'), make('code', packet.observer_id));
+    const evidence = make('td', `#${packet.id} · ${packet.kind} · ${packet.route}`);
+    evidence.append(make('code', packet.hash), make('div', packet.hops.join(' → ')));
+    if (packet.raw_hex) {
+      const raw = make('details');
+      raw.append(make('summary', 'Archivierte Rohbytes'), make('code', packet.raw_hex));
+      evidence.append(raw);
+    }
+    const signal = make('td', `${packet.rssi == null ? '—' : packet.rssi + ' dBm'} / ${packet.snr == null ? '—' : packet.snr + ' dB'}`);
+    const {state, rule, token, addresses} = packet.publication;
+    const publication = make('td', state === 'blocked' ? 'Ausgeblendet' : 'Sichtbar');
+    if (addresses) {
+      const roles = {destination: 'Ziel', sender: 'Absender'};
+      for (const [role, address] of Object.entries(addresses)) {
+        publication.append(make('div', `${roles[role]} ${address} · mehrdeutig`));
+      }
+    } else if (rule) {
+      publication.append(make('div', packetRules[rule]), make('code', token));
+    }
+    row.append(reception, evidence, signal, publication);
+    packetResults.append(row);
+  }
+
+  async function loadPackets(more = false) {
+    packetRequest?.abort();
+    const controller = packetRequest = new AbortController();
+    if (!more) {
+      packetBefore = null;
+      packetResults.replaceChildren();
+      el('admin-packet-table').hidden = true;
+      packetMore.hidden = true;
+    }
+    packetMore.disabled = true;
+    status('admin-packet-status', 'Empfänge werden gesucht …');
+    try {
+      const query = new URLSearchParams(packetQuery);
+      if (packetBefore) query.set('before', packetBefore);
+      const result = await api('/packet-diagnostics?' + query, {signal: controller.signal});
+      if (controller.signal.aborted) return;
+      for (const packet of result.items) appendPacket(packet);
+      packetBefore = result.next_before;
+      packetMore.hidden = !packetBefore;
+      const count = packetResults.childElementCount;
+      el('admin-packet-table').hidden = !count;
+      status('admin-packet-status', count ? `${count} Empfänge geladen` : 'Keine passenden Empfänge im Archiv.');
+    } catch (error) {
+      if (!controller.signal.aborted) status('admin-packet-status', error.message, true);
+    } finally {
+      if (!controller.signal.aborted) packetMore.disabled = false;
+    }
+  }
+
+  el('admin-packet-search').addEventListener('submit', event => {
+    event.preventDefault();
+    packetQuery = {mode: el('admin-packet-mode').value, q: el('admin-packet-query').value};
+    loadPackets();
+  });
+  packetMore.addEventListener('click', () => loadPackets(true));
+
   function effectiveText(effective) {
     if (effective.status === 'ignored') return 'Ausgeblendet (Ignore)';
     if (effective.status === 'collision') return 'Ausgeblendet (Präfixkollision)';

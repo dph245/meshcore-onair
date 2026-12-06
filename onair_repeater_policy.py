@@ -4,7 +4,11 @@ from collections import defaultdict
 from datetime import datetime
 import json
 
+from onair_payload import decode_payload_details
 from onair_prefixes import unique_prefix
+
+PEER_TYPES = frozenset((0, 1, 2, 7, 8))
+IDENTITY_PAYLOAD_TYPES = PEER_TYPES | {4, 9, 11}
 
 
 def effective_override(stamp, latitude, longitude, valid_from, approximate):
@@ -213,42 +217,60 @@ class RepeaterPolicy:
                 yield dict(public_key=key, valid_from=valid_from, **self.override_at(key, valid_from))
 
     def packet_visible(self, packet, received=None):
+        return self.packet_block(packet, received) is None
+
+    def packet_block(self, packet, received=None):
+        """Return the rule and wire token responsible for suppressing a packet."""
         if not self.has_ignored:
-            return True
+            return None
         if received is None and self._ignored_since and 'received_at' in packet:
             received = datetime.fromisoformat(packet['received_at']).timestamp()
-        if self.is_ignored(packet.get('origin_id')):
-            return False
+        origin = packet.get('origin_id')
+        if self.is_ignored(origin):
+            return 'observer_ignored', origin
         decoded = packet['decoded']
         kind = decoded.get('payload_type')
         if kind != 9:
             hops = decoded.get('hops', ())
-            if packet.get('direction') == 'rx' and decoded.get('route_type') in (0, 1):
-                if not all(self.flood_hop_visible(hop, received) for hop in hops):
-                    return False
-            elif not self.visible_route(hops, received):
-                return False
-        if kind not in (0, 1, 2, 4, 7, 8, 9, 11):
-            return True
+            flood = packet.get('direction') == 'rx' and decoded.get('route_type') in (0, 1)
+            visible = self.flood_hop_visible if flood else self.route_token_visible
+            for hop in hops:
+                if not visible(hop, received):
+                    return ('flood_hop' if flood else 'routing_hop'), hop
+        if kind not in IDENTITY_PAYLOAD_TYPES:
+            return None
+        if kind in PEER_TYPES and kind != 7 and decoded.get('payload_ver', 0) == 0:
+            return None
         payload = _payload_hex(decoded)
         if kind == 4:
             advert = decoded.get('advert') or {}
-            candidates = (advert.get('public_key') or '', payload[:64])
+            candidates = (('advert_identity', advert.get('public_key') or ''),
+                          ('advert_identity', payload[:64]))
         elif kind == 9:
             if len(payload) < 18:
-                return True
+                return None
             try:
                 size = 2 << (int(payload[16:18], 16) & 3)
             except ValueError:
-                return False
-            return self.visible_route((payload[index:index + size]
-                                       for index in range(18, len(payload), size)),
-                                      received if (len(payload) - 18) % size == 0 else None)
+                return 'trace_invalid', payload[16:18]
+            stamp = received if (len(payload) - 18) % size == 0 else None
+            for index in range(18, len(payload), size):
+                token = payload[index:index + size]
+                if not self.route_token_visible(token, stamp):
+                    return 'trace_hop', token
+            return None
         elif kind == 11:
-            candidates = (payload[12:76],) if payload.startswith('9') else ()
+            candidates = (('discovery_identity', payload[12:76]),) if payload.startswith('9') else ()
+        elif decoded.get('payload_ver', 0) == 0:
+            # Version 0 uses one-byte peer addresses. Only ANON_REQ carries a sender key.
+            candidates = (('peer_sender_key', payload[2:66]),) if kind == 7 else ()
         else:
-            candidates = (payload[:2], payload[2:66 if kind == 7 else 4])
-        return self.visible_route(candidates)
+            candidates = (('peer_unknown_version', payload[:2]),
+                          ('peer_unknown_version', payload[2:66 if kind == 7 else 4]))
+        for reason, token in candidates:
+            if not self.route_token_visible(token):
+                return reason, token
+        return None
 
     def _public_hop_labels(self, packet, received):
         decoded = packet['decoded']
@@ -281,9 +303,14 @@ class RepeaterPolicy:
             return None
         if self.projects_hop_labels:
             packet = self._public_hop_labels(packet, received)
+        decoded = packet['decoded']
+        addresses = self.ambiguous_peer_addresses(decoded)
+        if addresses:
+            decoded = dict(decoded, ambiguous_peer_addresses=addresses)
+            decoded.update(decode_payload_details(decoded))
+            packet = dict(packet, decoded=decoded)
         if not self._overrides:
             return packet
-        decoded = packet['decoded']
         if decoded.get('payload_type') != 4:
             return packet
         advert = decoded.get('advert') or {}
@@ -299,6 +326,17 @@ class RepeaterPolicy:
                                      longitude=point['longitude'], approximate=point['approximate'],
                                      position_source=point['source'])
         return dict(packet, decoded=decoded, raw_hex=None)
+
+    def ambiguous_peer_addresses(self, decoded):
+        if (not self.has_ignored or decoded.get('payload_type') not in PEER_TYPES
+                or decoded.get('payload_ver', 0) != 0):
+            return {}
+        payload = _payload_hex(decoded)
+        fields = [('destination', payload[:2])]
+        if decoded['payload_type'] != 7:
+            fields.append(('sender', payload[2:4]))
+        return {field: token for field, token in fields
+                if len(token) == 2 and self.has_ignored_prefix(token)}
 
     def install_packet_filter(self, db):
         db.create_function('onair_packet_visible', 1,

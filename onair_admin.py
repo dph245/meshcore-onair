@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -14,6 +14,7 @@ from onair_admin_history import TraceIndexPending
 from onair_admin_passkeys import PasskeyBusy, PasskeyDenied
 import onair_admin_repeaters as repeaters
 from onair_assets import render_page
+from onair_packet_diagnostics import MAX_ROW_ID, packet_diagnostics
 
 ROOT = Path(__file__).resolve().parent
 
@@ -168,6 +169,12 @@ def list_repeaters(request: Request, q: str = '', after: str = '', limit: int = 
         raise HTTPException(422, 'Ungültiger Suchfilter.')
     cursor = _validate(repeaters.public_key, after) if after else ''
     return _database(request, lambda db: repeaters.list_repeaters(db, q, cursor, limit))
+
+
+@router.get('/api/admin/packet-diagnostics')
+def packets(request: Request, mode: str, q: str = Query(max_length=128),
+            before: int = Query(MAX_ROW_ID, ge=1, le=MAX_ROW_ID)):
+    return _validate(_database, request, lambda db: packet_diagnostics(db, mode, q, before))
 
 
 @router.get('/api/admin/repeaters/{key}')

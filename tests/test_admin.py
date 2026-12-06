@@ -187,6 +187,7 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         routes = (
             ('/admin', 'GET'), ('/admin/login', 'GET'), ('/api/admin/login', 'POST'),
             ('/api/admin/session', 'GET'), ('/api/admin/logout', 'POST'),
+            ('/api/admin/packet-diagnostics', 'GET'),
             ('/api/admin/repeaters', 'GET'), (detail, 'GET'), (detail + '/audit', 'GET'),
             (detail + '/preview', 'POST'), (detail, 'PUT'),
         )
@@ -216,6 +217,21 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('/api/admin/', (await request('/openapi.json'))[2].decode())
         self.assertEqual((await request('/monitor/api/admin/repeaters', root_path='/monitor', peer=OUTSIDE))[0], 404)
         self.assertEqual((await request('/monitor/api/admin/repeaters', root_path='/monitor'))[0], 401)
+
+    async def test_packet_diagnostics_explains_public_suppression(self):
+        path = '/api/admin/packet-diagnostics'
+        with self.archive.connect() as db, db:
+            db.execute('INSERT INTO repeater_admin (public_key,ignored) VALUES (?,1)', (MOVED,))
+            ident = db.execute('SELECT id FROM packets').fetchone()[0]
+        cookie, _ = await self.login()
+        response = await request(path, cookie=cookie, query=dict(mode='id', q=ident))
+        self.assertEqual(response[0], 200)
+        self.assertIn(b'no-store', response[1][b'cache-control'])
+        item, = decode(response)['items']
+        self.assertEqual(item['raw_hex'], self.advert.raw_hex)
+        self.assertEqual(item['publication'], dict(state='blocked', rule='advert_identity', token=MOVED))
+        self.assertEqual(decode(await request('/api/archive'))['items'], [])
+        self.assertEqual((await request(path, cookie=cookie, query=dict(mode='observer', q='%')))[0], 422)
 
     async def test_only_explicit_proxy_may_supply_one_client_address_and_https(self):
         proxy = AdminAuth(ORIGIN, ['10.81.0.0/24'], self.verifier, '172.20.0.1')

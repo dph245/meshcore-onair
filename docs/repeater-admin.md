@@ -76,6 +76,15 @@ bleibt die Zuordnung konservativ. Ein eindeutig ignorierter Observer,
 ein ADVERT dieser Identität oder ein geschützter Identitätsbeleg im
 übrigen Paketinhalt bleibt ausgeblendet. Die Rohdaten bleiben im Archiv.
 
+Die Ein-Byte-Adressen im Peer-Header der Payload-Version 0
+(`REQ`, `RESPONSE`, `TEXT_MSG`, `ANON_REQ`, `PATH`) können
+mit geschützten Schlüsseln kollidieren. Trifft eine solche Adresse
+auf ein geschütztes Präfix, bleibt der Empfang samt Rohbytes sichtbar.
+OnAir kennzeichnet das betroffene Ziel- oder Absenderfeld als
+mehrdeutig und leitet daraus keine Identität ab. Der Public Key des
+`ANON_REQ`-Absenders und die Regeln für Routingpfade werden separat
+geprüft.
+
 | Öffentlicher Datenpfad | Auswirkung |
 | --- | --- |
 | Knoten, Karten und Prefix Explorer | Ignore entfernt Einträge vor der Ausgabe. Kartensuche, ADVERT-Empfangspfade, MeshLive-Bootstrap und Prefix-Zähler verwenden die reduzierten Daten. |
@@ -405,6 +414,23 @@ Standortbelege vor Gültigkeitsbeginn bleiben öffentlich. Bereits
 ausgelieferte oder von Dritten gespeicherte Daten bleiben außerhalb
 der Kontrolle von OnAir. Die Beurteilung externer Proxys, Caches und
 anderer MQTT-Subscriber bleibt Teil der VPS-Abnahme.
+
+### Funkdiagnose im Archiv
+
+Im geschützten Admin-Bereich zeigt die Funkdiagnose archivierte
+Empfänge nach Observer-Präfix (mindestens sechs Hexzeichen),
+Pakethash oder Archiv-ID. Eine Seite enthält bis zu 50 Empfänge.
+Die Liste enthält Empfangszeit, Observer, RSSI, SNR, Pfad und
+aufklappbare Originalbytes. Die Spalte „Öffentliche Ausgabe“ nennt
+die aktuell entscheidende Sperrregel mit dem zugehörigen Feldwert.
+Mehrdeutige Peer-Adressen und wirksame Standortüberschreibungen
+sind auch bei sichtbaren Empfängen erkennbar.
+
+Die Diagnose verwendet dieselbe Paketregel wie der öffentliche
+Live- und Archivpfad. Sie prüft einzelne archivierte Empfänge.
+Live-Puffer, UI-Filter und die zusätzlich korrelierte TRACE-Ansicht
+haben eigene Auswahlgrenzen. Ein fehlender Archiveintrag allein
+erklärt nicht, ob die Station das Paket auf Funk empfangen hat.
 
 Das Audit ordnet Änderungen dem eingerichteten Admin-Konto
 `local-admin` zu. Wenn mehrere Personen denselben Verifier

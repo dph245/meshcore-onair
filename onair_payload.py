@@ -153,12 +153,16 @@ def decode_payload_details(decoded):
 
     anonymous = kind == 7
     prefix_size = 33 if anonymous else 2
+    ambiguous = decoded.get('ambiguous_peer_addresses', {})
+    if ambiguous:
+        result['payload_summary'] += ' · Adresshash mehrdeutig'
     if payload:
-        field('Ziel-Hash (1 Byte)', payload[:1].hex())
+        destination = payload[:1].hex()
+        field('Ziel-Hash (1 Byte)', destination + (' · mehrdeutig' if 'destination' in ambiguous else ''))
     if len(payload) >= prefix_size:
-        field('Absender-Public-Key' if anonymous else 'Absender-Hash (1 Byte)',
-              payload[1:prefix_size].hex())
         source = payload[1:prefix_size].hex()
+        field('Absender-Public-Key' if anonymous else 'Absender-Hash (1 Byte)',
+              source + (' · mehrdeutig' if 'sender' in ambiguous else ''))
         result['payload_summary'] += f' · {source[:8]} → {payload[:1].hex()} · verschlüsselt'
     if len(payload) < prefix_size + 2:
         return invalid('Unvollständiger Peer-Header / MAC')

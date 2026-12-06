@@ -1,5 +1,28 @@
 # Projektstand
 
+## Funkdiagnose und mehrdeutige Peer-Adressen
+
+Stand 06.12.2026. Ein-Byte-Adressen im Peer-Header der Payload-Version 0
+werden bei einem Treffer auf ein ignoriertes Präfix als mehrdeutig
+angezeigt. Der Empfang bleibt mit vollständigen Paketbytes sichtbar.
+Im geschützten Admin-Bereich zeigt die Funkdiagnose archivierte
+Empfänge nach Observer-Präfix, Pakethash oder Archiv-ID. Sie nennt
+die aktuell entscheidende Sperrregel oder die wirksame
+Standortüberschreibung.
+
+Im lokalen Archiv kamen für Observer `77730034…` zwischen
+05.12.2026 14:38:41 und 06.12.2026 14:38:41 MEZ 19.487 Empfänge an.
+Vorher waren 18.971 öffentlich sichtbar. Mit der neuen Regel sind
+es 19.485. Die 514 zusätzlichen Empfänge behalten ihre Rohbytes
+und enthalten die Mehrdeutigkeitsmarkierung. Zwei ADVERTs mit
+vollständigem ignoriertem Schlüssel bleiben gesperrt. Die erste Seite
+mit 50 Empfängen für `777300` benötigte bei 15 warmen Abfragen lokal
+1,60 ms im Median und 2,17 ms maximal, gemessen ohne HTTP.
+
+Die Python-Suite bestand mit 318 Tests. Der HTTPS-Browsertest
+in Chromium prüfte auch den Abruf eines öffentlich gesperrten
+TRACE-Empfangs mitsamt Sperrgrund und aufgeklappten Rohbytes.
+
 ## Desktop Repeater, Redesign Phase 4
 
 Stand 05.12.2026. Ab 951 CSS-Pixeln verwendet „Repeater“ die

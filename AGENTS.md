@@ -19,6 +19,12 @@
 - Tests lassen sich mit `.venv/bin/python -m unittest discover -s tests -v`
   sowie den Deno- und Chromium-Skripten unter `tests/` ausführen.
   Der aktuelle Arbeitsstand steht in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+- Die geschützte Funkdiagnose verwendet denselben Paketentscheid wie
+  Live-WebSocket und Archiv. Ein-Byte-Adressen im Peer-Header Version 0
+  bleiben bei Ignore-Präfixtreffern samt Paketbytes sichtbar und werden
+  als mehrdeutig gekennzeichnet. Vollständige Identitäten und Routingpfade
+  werden separat geprüft. Die Admin-Diagnose arbeitet lesend und verwendet
+  die vorhandenen Paketindizes.
 - Die freigegebene Desktop-Designbasis steht in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 - Schema 18 projektiert TRACE-Empfänge inkrementell in
   `onair_trace_history.py`. Der Archivschreiber nutzt `packets_kind_id`

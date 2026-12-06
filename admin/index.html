@@ -17,6 +17,32 @@
   <button id="admin-logout" type="button">Abmelden</button>
 </header>
 <main class="admin">
+  <details class="archive" id="admin-packet-diagnostics">
+    <summary>Funkdiagnose im Archiv</summary>
+    <p>Zeigt archivierte Empfänge und ihre Bewertung nach den aktuellen Veröffentlichungsregeln.</p>
+    <form id="admin-packet-search" class="admin-actions">
+      <label>Suchen nach
+        <select id="admin-packet-mode">
+          <option value="observer">Observer-Präfix</option>
+          <option value="hash">Pakethash</option>
+          <option value="id">Archiv-ID</option>
+        </select>
+      </label>
+      <label>Suchwert
+        <input id="admin-packet-query" required maxlength="128" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="submit">Empfänge suchen</button>
+    </form>
+    <p id="admin-packet-status" role="status"></p>
+    <div class="admin-table" id="admin-packet-table" hidden>
+      <table>
+        <thead><tr><th scope="col">Empfang / Observer</th><th scope="col">Paket / Pfad</th>
+          <th scope="col">RSSI / SNR</th><th scope="col">Öffentliche Ausgabe</th></tr></thead>
+        <tbody id="admin-packet-results"></tbody>
+      </table>
+    </div>
+    <button id="admin-packet-more" type="button" hidden>Ältere Empfänge</button>
+  </details>
   <div class="admin-workspace">
     <section class="archive admin-list" aria-labelledby="admin-title">
       <h2 id="admin-title">Repeater-Verwaltung</h2>
