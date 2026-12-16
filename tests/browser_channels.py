@@ -46,8 +46,28 @@ def exercise(browser, worker, width, height, scheme, archive):
     unknown = page.locator('.topology-station.repeater').filter(has_text='EE')
     expect(unknown).to_have_count(1, timeout=1000)
     expect(unknown.locator('.topology-issue')).to_have_text('unbekannt ×12')
-    expect(page.locator('.topology-edge[data-receptions="12"]')).to_have_count(2)
+    expect(page.locator('.topology-edge[data-receptions="12"]')).to_have_count(3, timeout=1000)
+    ambiguous = page.locator('.topology-station.repeater').filter(has_text='mehrdeutig ×12')
+    expect(ambiguous).to_have_count(1, timeout=1000)
+    expect(ambiguous.locator('text').first).to_have_text('BC')
+    # The same prefix at the third hop must remain a separate node.
     expect(page.locator('.topology-issue').filter(has_text='mehrdeutig')).to_have_count(2)
+    tooltip = page.locator('#ch-candidates')
+    ambiguous.locator('circle').hover()
+    expect(tooltip).to_be_visible()
+    expect(tooltip).to_contain_text('Nord-Repeater')
+    expect(tooltip).to_contain_text('Süd-Repeater')
+    expect(tooltip).to_contain_text('BC1200')
+    page.screenshot(path=OUTPUT / f'tooltip-{width}-{scheme}.png')
+    unknown.hover()
+    expect(tooltip).to_be_hidden()
+    ambiguous.locator('circle').click()
+    paths = page.locator('.topology .propagation-path')
+    expect(paths.nth(1)).to_have_attribute('aria-pressed', 'true')
+    for index in range(16, 27):
+        ambiguous.press('Enter')
+        expect(paths.nth(index)).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.topology-sequence:visible')).to_contain_text('BC (mehrdeutig)')
     unknown.locator('circle').click()
     expect(page.locator('.topology .propagation-path').nth(4)).to_have_attribute('aria-pressed', 'true')
     for _ in range(11):
@@ -65,6 +85,9 @@ def exercise(browser, worker, width, height, scheme, archive):
             assert label.evaluate('e => e.getBoundingClientRect().height < 16')
             page.screenshot(path=OUTPUT / f'path-{width}-{scheme}.png')
             expect(page.locator('dialog .propagation-path').first).to_have_attribute('aria-pressed', 'true')
+            ambiguous.locator('.topology-issue').hover()
+            expect(tooltip).to_be_visible()
+            expect(tooltip).to_contain_text('BC3400')
             label.click()
             graph = page.locator('dialog .propagation-path[aria-pressed=true]')
             mapped = page.locator('.propagation:not(.topology) .propagation-path[aria-pressed=true]')
@@ -151,11 +174,14 @@ if __name__ == '__main__':
         shared = dict(reception(66.5, text, hops='bc12bc34', size=2, observer=observer), origin='West')
         repeated = [dict(reception(67 + i / 10, text, hops='ee', observer='2b' * 32),
                          origin='Süd') for i in range(12)]
+        ambiguous = [dict(reception(69 + i / 10, text, hops='bc', observer='2b' * 32),
+                          origin='Süd') for i in range(11)]
         put(archive, [reception(i, f'Kanalstation: Testnachricht {i}') for i in range(54)]
-            + [direct, forwarded, resolved, shared] + repeated + [reception(i, text, missing_path=True) for i in range(69, 72)])
+            + [direct, forwarded, resolved, shared] + repeated + ambiguous
+            + [reception(71, text, missing_path=True)])
         with (patch.object(app.state, 'archive', archive, create=True),
               patch.object(mobile, 'DETAIL_LIMIT', 4),
-              patch.object(mobile, 'MAP_LIMIT', 16),
+              patch.object(mobile, 'MAP_LIMIT', 27),
               patch('onair_channels.CHANNELS', {'Public': PUBLIC_KEY, '#Leer Süd': PUBLIC_KEY})):
             browser = playwright.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                                   args=['--no-sandbox', '--disable-dev-shm-usage'])

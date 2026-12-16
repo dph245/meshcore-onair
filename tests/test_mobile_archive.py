@@ -99,6 +99,10 @@ class MobileArchiveTests(unittest.TestCase):
         topology = self.archive.mobile_propagation('Public', older, item['detail_cursor'], topology=True)
         self.assertEqual([path['hops'] for path in topology['paths']], [[f'ambiguous:{token.upper()}'], [0]])
 
+        hints = self.archive.mobile_propagation('Public', older, item['detail_cursor'],
+                                                topology=True, candidates=True)
+        self.assertEqual(hints['candidates'], {token.upper(): [dict(name='Aktiv', prefix=token.upper())]})
+
     def test_propagation_maps_only_public_adjacent_hops_at_reception_time(self):
         a, b, observer = 'ab12' + '00' * 30, 'bc12' + '00' * 30, 'dd' * 32
         ambiguous = ['cd12' + str(i) * 60 for i in (1, 2)]
@@ -187,6 +191,10 @@ class MobileArchiveTests(unittest.TestCase):
         self.assertEqual((code, headers['cache-control']), (200, 'no-store'))
         result = json.loads(body)
         self.assertEqual(set(result), {'text', 'nodes', 'paths', 'limited'})
+        hints = json.loads(asyncio.run(request(app, url + '&candidates=true'))[2])
+        self.assertEqual(hints.pop('candidates'), {'E1': [
+            dict(name='Nord', prefix='E10000'), dict(name='Süd', prefix='E10100')]})
+        self.assertEqual(hints, result)
         self.assertFalse(result['limited'])
         paths = result['paths']
         self.assertEqual([path['id'] for path in paths], ids[1:])

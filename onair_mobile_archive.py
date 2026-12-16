@@ -1,4 +1,5 @@
 """Bounded public group-text projection over the existing reception archive."""
+from bisect import bisect_left
 from hashlib import sha256
 import json
 from math import isfinite
@@ -453,7 +454,8 @@ def _collect_receptions(state, seed, identity, rows, position, capacity):
     return position, False, True
 
 
-def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None, topology=False):
+def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None, topology=False,
+                candidates=False):
     """Project the public flood receptions of a message with or without locations."""
     state, _, seed, packet, identity, after = _detail_anchor(db, channel, ident, cursor, renew)
     if after is not None:
@@ -495,7 +497,20 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
             observers[key] = dict(public_key=key, state='resolved')
 
     if topology:
-        return _topology(rows, identities, resolved, observers, state.policy, limited=not exhausted)
+        result = _topology(rows, identities, resolved, observers, state.policy, limited=not exhausted)
+        if candidates:
+            # Use the same non-ignored repeater keys as the route resolver.
+            # Historical ambiguity can persist with fewer than two public matches.
+            prefixes = {token.hex() for (token, _), record in resolved.items()
+                        if record['state'] in ('ambiguous', 'collision')}
+            result['candidates'] = {}
+            for prefix in sorted(prefixes):
+                matches = keys[bisect_left(keys, prefix):bisect_left(keys, prefix + 'g')]
+                result['candidates'][prefix.upper()] = [
+                    dict(name=identities.nodes[key]['name'], prefix=key[:6].upper())
+                    for key in matches if not identities.visibility.hidden(key, prefix_bytes=len(prefix) // 2)
+                ]
+        return result
 
     locations = load_locations(db, (*resolved.values(), *observers.values()), position_cache)
     points, point_ids, paths = [], {}, []

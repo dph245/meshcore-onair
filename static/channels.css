@@ -157,3 +157,12 @@ html:not([data-theme=light]) #panel-channels .leaflet-tile-pane { filter:invert(
 #panel-channels .topology-station[role=button] { cursor:pointer }
 #panel-channels .topology-viewport .topology-station[role=button]:is(:hover,:focus-visible) { opacity:1 }
 #panel-channels .topology-station[role=button]:is(:hover,:focus-visible) text { text-decoration:underline }
+#panel-channels .ch-candidates {
+  position:fixed; z-index:1100; width:max-content; max-width:min(360px, 95vw);
+  max-height:40dvh; overflow:auto; padding:9px 12px; font-size:12px;
+  background:var(--ui-surface); color:var(--ui-ink); border:1px solid var(--ui-control-border);
+  border-radius:var(--ui-radius); box-shadow:0 4px 16px #0003;
+}
+#panel-channels .ch-candidates div { display:flex; gap:9px; margin-top:4px }
+#panel-channels .ch-candidates code { color:var(--ui-path) }
+#panel-channels .ch-candidates p { margin-top:6px }

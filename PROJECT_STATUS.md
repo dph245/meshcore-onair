@@ -1,5 +1,26 @@
 # Projektstand
 
+## Desktop-Channels – mehrdeutige Hops
+
+Stand 16.12.2026. [Channels](static/channels.js) bündelt Hops pro
+Nachricht nach Präfix, Auflösungsstatus und Position im Pfad. Der Zähler
+steht für Empfänge. Klick oder Tastatur schalten durch die einzelnen
+Empfänge und synchronisieren Karte und Liste. Die Zuordnung bleibt offen.
+
+Die [Topologieabfrage](onair_mobile_archive.py) liefert bei expliziter
+Anforderung öffentliche Kandidaten aus dem aktuellen Repeaterbestand.
+Die Standardantwort, die mobile Oberfläche, MQTT und das Datenbankschema
+bleiben unverändert. Bedienung und Abfrage stehen in der [README](README.md).
+
+Die Host-Suite bestand mit 319 Tests. [Archivtests](tests/test_mobile_archive.py)
+prüfen unter anderem die historische Mehrdeutigkeit bei einem inzwischen
+ignorierten Kandidaten. Der [Chromium-Test](tests/browser_channels.py)
+bestand in beiden Themes bei 1024 × 768, 1440 × 900 und 1920 × 1080.
+Er prüft zwölf Empfänge je unbekanntem und mehrdeutigem Präfix,
+die getrennte Darstellung eines wiederholten Präfixes an anderer Position
+und die Tooltips in beiden Grafikgrößen. Temporäres Archiv, kein Live-Broker
+und keine externen Kartenkacheln.
+
 ## Kanal-Direktlinks
 
 Stand 16.12.2026. Die Desktop-Kanalliste verlinkt auf

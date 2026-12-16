@@ -591,11 +591,12 @@ def search_mobile_receptions(ident: int = PathParam(ge=1), channel: str = Query(
 @app.get('/api/archive/messages/{ident}/propagation')
 def mobile_propagation(ident: int = PathParam(ge=1), channel: str = Query(min_length=1),
                        cursor: str = Query(min_length=1, max_length=4096), renew: bool = False,
-                       topology: bool = False):
+                       topology: bool = False, candidates: bool = False):
     if channel not in onair_channels.CHANNELS:
         raise HTTPException(404, 'Unbekannter Kanal.')
     try:
-        return app.state.archive.mobile_propagation(channel, ident, cursor, renew, topology=topology)
+        return app.state.archive.mobile_propagation(channel, ident, cursor, renew, topology=topology,
+                                                    candidates=candidates)
     except StaleMobileCursor as exc:
         raise HTTPException(409, 'Archivansicht bitte neu laden.') from exc
     except sqlite3.OperationalError as exc:

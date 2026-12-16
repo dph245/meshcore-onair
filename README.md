@@ -194,8 +194,8 @@ steht damit auch im Browserverlauf und gegebenenfalls in den Serverlogs.
 Unbekannte Kanäle liefern HTTP 404.
 
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
-einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf verwendet die Nachrichtengruppierung von
-`/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt
+einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf
+verwendet die Nachrichtengruppierung von `/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt
 die Position erhalten. **Zum Ende** springt zurück zur neuesten Nachricht.
 **Aktualisieren** lädt den aktuellen Kanal neu.
 
@@ -205,10 +205,30 @@ vergrößern. Ein Klick auf einen Repeater oder seinen Namen wählt den
 zugehörigen Empfang in Liste und Karte aus. Bei mehreren Empfängen über
 denselben Repeater schalten weitere Klicks in zeitlicher Reihenfolge durch
 die Pfade. **Alle Pfade** hebt die Auswahl auf.
-Das Diagramm bündelt gleiche unbekannte Präfixe an derselben Hop-Position.
-„unbekannt ×12“ steht für zwölf Empfänge mit diesem Präfix. Ob sie über
-denselben Repeater liefen, bleibt offen. Mehrdeutige Präfixe bleiben getrennt. Weitere Empfänge zur
-ausgewählten Nachricht lassen sich über **Neue Empfänge anzeigen** übernehmen.
+
+Das Diagramm bündelt unbekannte und mehrdeutige Hops jeweils getrennt
+nach Präfix, Auflösungsstatus und Hop-Position. „mehrdeutig ×12“ steht für
+zwölf Empfänge mit diesem Präfix. Ob sie über denselben Repeater liefen,
+bleibt offen. Jeder Empfang lässt sich weiterhin einzeln auswählen.
+
+Mit der Maus über einen mehrdeutigen Hop fahren oder ihn per Tabulatortaste
+fokussieren. Der Tooltip zeigt mögliche Repeater aus dem aktuellen
+öffentlichen Bestand mit Namen und den ersten sechs Hexzeichen des
+öffentlichen Schlüssels. Ignorierte und für das Präfix ausgeblendete
+Repeater fehlen in der Liste. Auch ein einzelner sichtbarer Kandidat
+belegt keine historische Zuordnung.
+
+Die Funkanalyse bleibt beim Eintreffen neuer Nachrichten auf der Auswahl.
+**Neue Empfänge anzeigen** aktualisiert die Analyse der gewählten Nachricht.
+
+Für die Kandidatenliste ergänzt der Desktop die bestehende Abfrage
+`GET /api/archive/messages/{id}/propagation` um `topology=true&candidates=true`.
+Kanal und Detailcursor bleiben erforderlich. Das zusätzliche Feld
+`candidates` ordnet jedem mehrdeutigen Präfix eine Liste von Einträgen
+mit `name` und `prefix` zu. Eine leere Liste bedeutet, dass es derzeit
+keine öffentlich sichtbaren Treffer gibt. Ohne die Option bleibt die
+Antwort für `/mobile` unverändert.
+
 Die Auswahl-API `/api/channels` liefert nur Namen,
 keine Schlüssel. Nach Änderungen an `channels.json` den Server neu starten und die
 Seite neu laden.

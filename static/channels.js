@@ -262,13 +262,71 @@ const ChannelView = (() => {
     return `M ${start} ${a.y} C ${mid} ${a.y - bend}, ${mid} ${b.y - bend}, ${end} ${b.y}`;
   }
 
+  function candidateTooltip(section) {
+    const tip = node('div', 'ch-candidates');
+    tip.id = 'ch-candidates';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+    section.append(tip);
+    let timer, owner;
+    function hide() {
+      owner?.removeAttribute('aria-describedby');
+      owner = null;
+      tip.hidden = true;
+    }
+    function leave() {
+      clearTimeout(timer);
+      timer = setTimeout(hide, 150);
+    }
+    tip.onmouseenter = () => clearTimeout(timer);
+    tip.onmouseleave = leave;
+
+    return (element, prefix, candidates) => {
+      function show() {
+        clearTimeout(timer);
+        hide();
+        owner = element;
+        tip.replaceChildren(node('strong', '', prefix + ' · Mögliche Repeater'));
+        for (const candidate of candidates) {
+          tip.append(node('div', '', node('code', '', candidate.prefix), candidate.name || 'Ohne Namen'));
+        }
+        if (!candidates.length) tip.append(node('p', '', 'Keine öffentlich sichtbaren Treffer'));
+        tip.append(node('p', '', 'Aktueller Bestand · Zuordnung mehrdeutig'));
+        tip.hidden = false;
+        element.setAttribute('aria-describedby', tip.id);
+        const box = element.getBoundingClientRect();
+        tip.style.pointerEvents = tip.scrollHeight > tip.clientHeight ? 'auto' : 'none';
+        const left = box.left + (box.width - tip.offsetWidth) / 2;
+        const side = box.right + tip.offsetWidth + 16 <= innerWidth ? box.right + 6
+          : box.left >= tip.offsetWidth + 16 ? box.left - tip.offsetWidth - 6 : null;
+        if (side !== null) {
+          tip.style.left = side + 'px';
+          tip.style.top = Math.max(8, Math.min(box.top, innerHeight - tip.offsetHeight - 8)) + 'px';
+          return;
+        }
+        const above = box.top - tip.offsetHeight - 6;
+        tip.style.left = Math.max(8, Math.min(left, innerWidth - tip.offsetWidth - 8)) + 'px';
+        tip.style.top = (above >= 8 ? above : Math.min(box.bottom + 6, innerHeight - tip.offsetHeight - 8)) + 'px';
+      }
+      element.onmouseenter = element.onfocus = show;
+      element.onmouseleave = leave;
+      element.onblur = element.onclick = hide;
+      element.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !tip.hidden) {
+          event.preventDefault();
+          hide();
+        }
+      });
+    };
+  }
+
   function drawTopology(screen, view, result) {
     const { paths, limited } = result;
     const sender = { kind: 'sender', name: messageContent(result).sender || 'Absender unbekannt', depth: 0 };
     const nodes = [sender, ...result.nodes];
     const edges = new Map();
-    // Visual grouping only. Keep repeated positions and ambiguous identities separate.
-    const unknownHops = new Map();
+    // Group visually by hop position, resolution state and exact prefix, never by identity.
+    const unresolvedHops = new Map();
     const routes = paths.map(path => {
       const observer = result.nodes[path.observer] ?? {
         kind: 'observer', name: path.observer_name, unresolved: true,
@@ -281,10 +339,10 @@ const ChannelView = (() => {
         if (!hop) {
           const [state, prefix] = ref.split(':');
           const key = index + ':' + ref;
-          if (unknownHops.has(key)) return unknownHops.get(key);
+          if (unresolvedHops.has(key)) return unresolvedHops.get(key);
           hop = { kind: 'repeater', name: prefix, unresolved: true,
             issue: state === 'unknown' ? 'unbekannt' : 'mehrdeutig' };
-          if (state === 'unknown') unknownHops.set(key, hop);
+          unresolvedHops.set(key, hop);
           nodes.push(hop);
         }
         hop.depth = Math.min(hop.depth ?? Infinity, index + 1);
@@ -422,6 +480,7 @@ const ChannelView = (() => {
         via.get(station).push(route);
       }
     }
+    const attachTooltip = candidateTooltip(section);
     for (const [station, matches] of via) {
       const element = station.element;
       const title = element.querySelector('title');
@@ -434,6 +493,10 @@ const ChannelView = (() => {
       element.setAttribute('role', 'button');
       element.setAttribute('tabindex', '0');
       element.setAttribute('aria-label', title.textContent);
+      if (station.issue === 'mehrdeutig') {
+        title.remove();
+        attachTooltip(element, station.name, result.candidates?.[station.name] || []);
+      }
       function chooseRoute() {
         const next = matches[(matches.indexOf(selected) + 1) % matches.length];
         next.button.click();
@@ -526,7 +589,7 @@ const ChannelView = (() => {
     async function load() {
       body.replaceChildren(status('Wird geladen …'));
       try {
-        const data = await request(view.url('propagation') + (topology ? '&topology=true' : ''), view);
+        const data = await request(view.url('propagation') + (topology ? '&topology=true&candidates=true' : ''), view);
         if (view !== detail) return;
         if (topology) drawTopology(body, view, data);
         else {
