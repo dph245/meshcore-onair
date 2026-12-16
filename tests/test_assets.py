@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI
 from onair_assets import VersionedStaticFiles, index_response, render_index
@@ -21,7 +21,7 @@ async def request(app, url, method='GET', headers=None):
     async def send(message):
         messages.append(message)
 
-    await app({'type': 'http', 'method': method, 'path': parsed.path,
+    await app({'type': 'http', 'method': method, 'path': unquote(parsed.path),
                'root_path': '', 'query_string': parsed.query.encode(),
                'headers': [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
                'http_version': '1.1', 'scheme': 'http'}, receive, send)
@@ -120,7 +120,14 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200, path)
             self.assertEqual(headers['cache-control'], 'no-cache')
             self.assertEqual(body, index)
-        for path in ('/unknown-tab', '/channels/unknown', '/api/unknown'):
+        from unittest.mock import patch
+        with patch.dict(onair_web.onair_channels.CHANNELS, {'Public': b'', '#Süd / 1': b''}, clear=True):
+            for path in ('/channels/Public', '/channels/%23S%C3%BCd%20%2F%201'):
+                status, headers, body = await request(onair_web.app, path)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, index)
+            self.assertEqual((await request(onair_web.app, '/channels/unknown'))[0], 404)
+        for path in ('/unknown-tab', '/api/unknown'):
             self.assertEqual((await request(onair_web.app, path))[0], 404)
 
     async def test_real_application_versions_all_local_styles_and_scripts(self):

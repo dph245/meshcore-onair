@@ -171,8 +171,8 @@ Pfeiltasten sowie Pos1/Ende bedienbar.
 
 Jeder Desktop-Tab hat einen Direktlink. Per Rechtsklick auf den Tab lässt
 sich die Adresse kopieren oder in einem neuen Browser-Tab öffnen. Zurück und
-Vorwärts wechseln die Ansicht. Die URL enthält nur den Tab, keine Filter
-oder ausgewählten Nachrichten. `/` öffnet weiterhin Live.
+Vorwärts wechseln die Ansicht. Die URL enthält den Tab und gegebenenfalls den
+Kanalnamen. Filter und ausgewählte Nachrichten bleiben lokal. `/` öffnet weiterhin Live.
 
 | Ansicht | Direktlink | Ansicht | Direktlink |
 | --- | --- | --- | --- |
@@ -186,6 +186,13 @@ oder ausgewählten Nachrichten. `/` öffnet weiterhin Live.
 | Discovery | `/discovery` | TRACE | `/trace` |
 | Noise Floor | `/noise` | MeshLive | `/meshlive` |
 
+Direktlinks wie `/channels/Public` öffnen den jeweiligen Kanal. Der Name
+muss der Konfiguration einschließlich Groß- und Kleinschreibung entsprechen.
+Für `#Süd` lautet der Pfad `/channels/%23S%C3%BCd`. Am einfachsten lässt
+sich der Link per Rechtsklick in der Kanalliste kopieren. Der Kanalname
+steht damit auch im Browserverlauf und gegebenenfalls in den Serverlogs.
+Unbekannte Kanäle liefern HTTP 404.
+
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
 einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf verwendet die Nachrichtengruppierung von
 `/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt
@@ -197,7 +204,10 @@ den logischen Pfadverlauf und die Empfangszeiten. Beide Grafiken lassen sich
 vergrößern. Ein Klick auf einen Repeater oder seinen Namen wählt den
 zugehörigen Empfang in Liste und Karte aus. Bei mehreren Empfängen über
 denselben Repeater schalten weitere Klicks in zeitlicher Reihenfolge durch
-die Pfade. **Alle Pfade** hebt die Auswahl auf. Weitere Empfänge zur
+die Pfade. **Alle Pfade** hebt die Auswahl auf.
+Das Diagramm bündelt gleiche unbekannte Präfixe an derselben Hop-Position.
+„unbekannt ×12“ steht für zwölf Empfänge mit diesem Präfix. Ob sie über
+denselben Repeater liefen, bleibt offen. Mehrdeutige Präfixe bleiben getrennt. Weitere Empfänge zur
 ausgewählten Nachricht lassen sich über **Neue Empfänge anzeigen** übernehmen.
 Die Auswahl-API `/api/channels` liefert nur Namen,
 keine Schlüssel. Nach Änderungen an `channels.json` den Server neu starten und die

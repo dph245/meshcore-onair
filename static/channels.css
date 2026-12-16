@@ -33,12 +33,12 @@
   font:inherit; color:inherit; text-align:left; background:transparent; padding:9px 12px;
   border:0; border-radius:0; width:100%; white-space:normal; overflow-wrap:anywhere
 }
-#panel-channels button:hover { background:var(--ui-press) }
-#panel-channels button[aria-pressed=true] { background:var(--ui-mint); box-shadow:inset 3px 0 var(--ui-accent) }
-#panel-channels button:focus-visible { outline:2px solid var(--ui-accent); outline-offset:-2px }
+#panel-channels :is(button,.ch-channel):hover { background:var(--ui-press) }
+#panel-channels :is(button[aria-pressed=true],.ch-channel[aria-current=true]) { background:var(--ui-mint); box-shadow:inset 3px 0 var(--ui-accent) }
+#panel-channels :is(button,.ch-channel):focus-visible { outline:2px solid var(--ui-accent); outline-offset:-2px }
 #ch-filter { margin:10px; min-width:0 }
 #ch-list { overflow:auto }
-#ch-list .ch-channel:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px }
+#ch-list .ch-channel:not([hidden]) { text-decoration:none; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px }
 #ch-list small { grid-column:1/-1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 #ch-list small:empty { display:none }
 #ch-scroll { flex:1; overflow:auto; overflow-anchor:none; background:var(--bg); padding:12px }

@@ -533,6 +533,13 @@ for slug in DESKTOP_TABS:
     app.add_api_route(f"/{slug}", index, methods=["GET"], include_in_schema=False)
 
 
+@app.get("/channels/{channel:path}", include_in_schema=False)
+def channel_index(channel: str):
+    if channel and channel not in onair_channels.CHANNELS:
+        raise HTTPException(404, 'Unbekannter Kanal.')
+    return index_response(STATIC)
+
+
 @app.get("/mobile", response_class=HTMLResponse)
 def mobile():
     return HTMLResponse(render_page(STATIC / 'mobile' / 'index.html', STATIC),

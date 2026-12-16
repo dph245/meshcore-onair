@@ -50,6 +50,7 @@ tests/*
 
 !tests/browser_responsive.py
 !tests/browser_tab_links.py
+!tests/browser_channels.py
 
 !tests/test_assets.py
 

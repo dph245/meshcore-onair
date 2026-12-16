@@ -1,5 +1,13 @@
 # Projektstand
 
+## Kanal-Direktlinks
+
+Stand 16.12.2026. Die Desktop-Kanalliste verlinkt auf
+`/channels/<Kanalname>`. Der Server prüft den dekodierten Namen gegen
+die konfigurierten Kanäle. `tests/browser_channels.py` prüft mit
+temporärem Archiv Direktaufrufe, Sonderzeichen, Neuladen und den Verlauf
+auch bei geöffneter Grafik in drei Größen und beiden Themes.
+
 ## Direktlinks zu den Desktop-Tabs
 
 Stand 16.12.2026. Alle 18 Tabs haben eigene URLs. Die Startseite und

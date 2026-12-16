@@ -267,6 +267,8 @@ const ChannelView = (() => {
     const sender = { kind: 'sender', name: messageContent(result).sender || 'Absender unbekannt', depth: 0 };
     const nodes = [sender, ...result.nodes];
     const edges = new Map();
+    // Visual grouping only. Keep repeated positions and ambiguous identities separate.
+    const unknownHops = new Map();
     const routes = paths.map(path => {
       const observer = result.nodes[path.observer] ?? {
         kind: 'observer', name: path.observer_name, unresolved: true,
@@ -278,8 +280,11 @@ const ChannelView = (() => {
         let hop = result.nodes[ref];
         if (!hop) {
           const [state, prefix] = ref.split(':');
+          const key = index + ':' + ref;
+          if (unknownHops.has(key)) return unknownHops.get(key);
           hop = { kind: 'repeater', name: prefix, unresolved: true,
             issue: state === 'unknown' ? 'unbekannt' : 'mehrdeutig' };
+          if (state === 'unknown') unknownHops.set(key, hop);
           nodes.push(hop);
         }
         hop.depth = Math.min(hop.depth ?? Infinity, index + 1);
@@ -420,6 +425,10 @@ const ChannelView = (() => {
     for (const [station, matches] of via) {
       const element = station.element;
       const title = element.querySelector('title');
+      if (station.unresolved && matches.length > 1) {
+        element.querySelector('.topology-issue').textContent = station.issue + ' ×' + matches.length;
+        title.textContent += ' · Gleiches Präfix an derselben Hop-Position, Identität ungeklärt';
+      }
       title.textContent += matches.length === 1 ? ' · Pfad auswählen oder abwählen'
         : ' · ' + matches.length + ' Empfänge · Erneut klicken für den nächsten Pfad';
       element.setAttribute('role', 'button');
@@ -502,6 +511,10 @@ const ChannelView = (() => {
       expand.textContent = 'Schließen';
       dialog.showModal();
       dialog.onclose = () => {
+        if (view !== detail) {
+          card.remove();
+          return;
+        }
         parent.insertBefore(card, next);
         expand.textContent = 'Vergrößern';
         get('#ch-detail').scrollTop = position;
@@ -592,7 +605,11 @@ const ChannelView = (() => {
     current?.controller.abort();
     closeDetail();
     current = {name, controller: new AbortController(), messages: new Map(), patches: new Map()};
-    for (const [key, row] of channels) row.setAttribute('aria-pressed', name === key);
+    if (channels.get(name).hidden) {
+      get('#ch-filter').value = '';
+      for (const row of channels.values()) row.hidden = false;
+    }
+    for (const [key, row] of channels) row.setAttribute('aria-current', name === key);
     get('#ch-title').textContent = name.startsWith('#') ? name : '# ' + name;
     results.replaceChildren();
     more.hidden = end.hidden = true;
@@ -700,15 +717,33 @@ const ChannelView = (() => {
     finally { loading = false; }
   }
 
-  async function open() {
-    if (current) {
+  window.addEventListener('popstate', () => {
+    if (dialog.open) dialog.close();
+  });
+
+  let lastPath = '/channels';
+  function followLocation() {
+    if (panel.hidden) return;
+    lastPath = location.pathname;
+    const slug = lastPath.slice('/channels/'.length);
+    const name = slug ? decodeURIComponent(slug) : channels.keys().next().value;
+    if (!channels.has(name)) {
+      info.textContent = 'Kanal nicht verfügbar';
+      return;
+    }
+    if (current?.name !== name) choose(name);
+    else {
       if (current.pendingEnd) {
         current.pendingEnd = false;
         end.onclick();
       }
       if (current.live) loadPage(current, 'live');
-      return;
     }
+  }
+
+  async function open() {
+    lastPath = location.pathname;
+    if (channels.size) return followLocation();
     if (loading) return;
     loading = true;
     try {
@@ -717,13 +752,20 @@ const ChannelView = (() => {
       const names = (await response.json()).channels;
       get('#ch-count').textContent = names.length;
       for (const name of names) {
-        const row = action('', () => choose(name), 'ch-channel');
+        const row = node('a', 'ch-channel');
+        row.href = '/channels/' + encodeURIComponent(name);
+        row.addEventListener('click', event => {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          if (location.pathname !== row.pathname) history.pushState(null, '', row.pathname);
+          followLocation();
+        });
         row.append(node('strong', '', name.startsWith('#') ? name : '# ' + name),
           node('time', ''), node('small', ''));
         channels.set(name, row);
         get('#ch-list').append(row);
       }
-      if (names.length) choose(names[0]);
+      if (names.length) followLocation();
       else info.textContent = 'Keine Kanäle konfiguriert';
     } catch {
       info.textContent = 'Kanäle konnten nicht geladen werden · Bitte aktualisieren';
@@ -736,5 +778,5 @@ const ChannelView = (() => {
     if (visible() && current.live) loadPage(current, 'live');
   }, 4000);
   setInterval(() => { if (visible()) activity(); }, 30000);
-  return {open};
+  return {open, path: () => lastPath};
 })();

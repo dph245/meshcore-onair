@@ -1,7 +1,8 @@
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 function selectTab(selected, navigate = true) {
-  if (navigate && location.pathname !== selected.pathname) {
-    history.pushState(null, '', selected.pathname);
+  const path = selected.id === 'tab-channels' ? ChannelView.path() : selected.pathname;
+  if (navigate && location.pathname !== path) {
+    history.pushState(null, '', path);
   }
   for (const tab of tabs) {
     const active = tab === selected;
@@ -782,9 +783,11 @@ nodesForm.onsubmit = event => { event.preventDefault(); searchNodes(); };
 nodesMore.onclick = () => searchNodes(true);
 
 function showLocationTab() {
-  const tab = tabs.find(item => item.pathname === location.pathname) || tabs[0];
+  const path = location.pathname.startsWith('/channels/') ? '/channels' : location.pathname;
+  const tab = tabs.find(item => item.pathname === path) || tabs[0];
   const focusTab = tabs.includes(document.activeElement);
   if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab, false);
+  else if (tab.id === 'tab-channels') ChannelView.open();
   if (focusTab) tab.focus({preventScroll: true});
 }
 window.addEventListener('popstate', showLocationTab);
