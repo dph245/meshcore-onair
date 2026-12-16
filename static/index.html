@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><script src="/static/app.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><link rel="stylesheet" href="/static/channels.css"><script src="/static/channels.js" defer></script><script src="/static/app.js" defer></script></head>
 <body>
 <header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><button id="theme-toggle" class="ui-control" type="button" aria-pressed="false">Lightmode</button></header>
 <div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="pause" class="ui-control ui-control-primary" type="button" aria-pressed="false">Ansicht pausieren</button></div>
@@ -309,16 +309,27 @@
 <p id="repeaters-selection-empty" role="status" hidden>Keine Repeater ausgewählt. Wähle einen Repeater oder „Alle“.</p>
 <div id="repeaters-results"></div>
 </section>
-<section id="panel-channels" class="archive" role="tabpanel" aria-labelledby="tab-channels" tabindex="0" hidden>
-<h2>Channels</h2>
-<form id="channels-search">
-<label>Kanal <select id="channels-select" name="channel" disabled><option value="">Kanäle werden geladen …</option></select></label>
-<button type="submit">Aktualisieren</button>
-</form>
-<p class="muted">Konfigurierte Kanäle einschließlich Public · neueste Nachrichten zuerst · Einzelne Empfänge aufklappbar · Zähler beziehen sich auf die geladenen Empfänge.</p>
-<p id="channels-status" role="status">Kanal auswählen, um Nachrichten zu laden.</p>
+<section id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" tabindex="0" hidden>
+<aside>
+<div class="ch-head"><h2>Channels</h2><span id="ch-count"></span></div>
+<input class="ui-control" id="ch-filter" type="search" aria-label="Kanäle durchsuchen" placeholder="Kanal suchen …">
+<nav id="ch-list" aria-label="Kanäle"></nav>
+</aside>
+<section class="ch-chat">
+<div class="ch-head"><h2 id="ch-title">Nachrichten</h2><button class="ui-control" id="ch-refresh">Aktualisieren</button></div>
+<div id="ch-scroll" tabindex="0" role="region" aria-label="Nachrichtenverlauf">
+<button class="ui-control" id="channels-more" hidden>Ältere Nachrichten laden</button>
 <div id="channels-results"></div>
-<button id="channels-more" type="button" hidden>Ältere Empfänge laden</button>
+</div>
+<div class="ch-foot"><span id="channels-status" role="status"></span><button class="ui-control" id="ch-end" hidden>Zum Ende ↓</button></div>
+</section>
+<aside id="ch-detail" aria-label="Funkanalyse">
+<div class="ch-head"><h2>Funkanalyse</h2><time id="ch-stamp"></time></div>
+<div id="ch-reference">Nachricht auswählen</div>
+<button id="ch-update" class="ui-control" hidden>Neue Empfänge anzeigen</button>
+<div id="ch-analysis"></div>
+</aside>
+<dialog aria-label="Vergrößerte Funkanalyse"></dialog>
 </section>
 <section id="panel-noise" class="noise-widget" role="tabpanel" aria-labelledby="tab-noise" tabindex="0" hidden>
 <h2 id="noise-heading">Noise Floor · Raw / Step</h2>

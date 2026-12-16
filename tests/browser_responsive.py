@@ -29,6 +29,12 @@ def fixtures(page):
             rssi=-80, min_rssi=-100, max_rssi=-70, last_seen=NOW)]),
         '/api/repeater-history': dict(items=[dict(received=NOW-i*60, rssi=-80-i, snr=5,
             origin='Observer', origin_id=KEYS[2]) for i in [2, 1, 0]], has_more=False),
+        '/api/mobile/activity': {'Public': NOW},
+        '/api/archive/messages': dict(items=[dict(id=1, first_received=NOW, text=LONG,
+            receptions=1, receptions_complete=True, paths=1, paths_complete=True, detail_cursor='test')]),
+        '/api/archive/messages/1/receptions': dict(items=[]),
+        '/api/archive/messages/1/propagation': dict(text=LONG, points=[], nodes=[],
+            paths=[dict(id=1, hops=[], observer='unknown', observer_name=LONG, received_at=NOW)]),
         '/api/channels': dict(channels=['Public']),
         '/api/archive': dict(items=[dict(id=1, packet=packet(1))], next_before=None),
         '/api/nodes': dict(items=nodes, next_after=None),
@@ -142,7 +148,7 @@ def main():
                     page.locator('.repeater-period').scroll_into_view_if_needed()
                     expect(page.locator('.repeater-chart')).to_be_visible()
                 elif name == 'channels':
-                    tap(page, '#channels-results summary')
+                    tap(page, '#channels-results .message')
                 elif name in ('archive', 'nodes'):
                     tap(page, f'#{name}-search button')
                     expect(page.locator(f'#{name}-results .reception').first).to_be_visible()

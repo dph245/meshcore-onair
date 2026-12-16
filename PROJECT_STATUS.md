@@ -1,5 +1,23 @@
 # Projektstand
 
+## Phase 5 – Desktop-Channels
+
+Stand 16.12.2026. Channels zeigt Kanalliste, Messenger-Verlauf und
+Funkanalyse nebeneinander. Unter 960 px stehen die Bereiche untereinander.
+Der sichtbare Tab fragt alle vier Sekunden nach archivierten Änderungen
+des geöffneten Kanals und alle 30 Sekunden nach der letzten Kanalaktivität.
+Textvorschauen stammen aus bereits geöffneten Verläufen.
+Die Auswahl eines Empfangs verbindet Karte und logischen Pfad über
+die Archiv-ID. Beim Nachladen der Paketdetails wird diese ID erneut geprüft.
+Die bereitgestellten Daten und die mobile Oberfläche sind unverändert.
+
+`PYTHONPATH=. .venv/bin/python tests/browser_channels.py` prüft mit
+temporärem SQLite-Archiv und lokaler ASGI-API 1024 × 768, 1440 × 900 und
+1920 × 1080 in Light und Dark. Abgedeckt sind unter anderem Filter,
+Nachladen, Scrollposition, neue Nachrichten, Pfadauswahl, Paketdetails und
+beide Vergrößerungen. Kein MQTT-Betrieb und keine externen Kartenkacheln.
+318 Python-Tests und 18 Deno-Skripte bestanden.
+
 ## Funkdiagnose und mehrdeutige Peer-Adressen
 
 Stand 06.12.2026. Ein-Byte-Adressen im Peer-Header der Payload-Version 0

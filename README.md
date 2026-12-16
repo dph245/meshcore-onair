@@ -170,12 +170,18 @@ beim Wechsel erhalten, der Empfang läuft weiter. Die Tabs sind auch per
 Pfeiltasten sowie Pos1/Ende bedienbar.
 
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
-einschließlich des Standardkanals **Public** zur Auswahl. Beim Kanalwechsel werden
-die neuesten 50 gespeicherten Textempfänge angezeigt; ältere lassen sich nachladen.
-**Aktualisieren** lädt die neuesten Empfänge nach dem Datenbank-Commit. Empfänge mit
-demselben Observer-Hash werden zu einer Nachricht mit aufklappbaren Empfangsdetails
-zusammengefasst, auch über nachgeladene Seiten hinweg. Ohne Hash bleiben Empfänge
-einzeln. Die Zähler beziehen sich auf die bisher geladenen Empfänge.
+einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf verwendet die Nachrichtengruppierung von
+`/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt
+die Position erhalten. **Zum Ende** springt zurück zur neuesten Nachricht.
+**Aktualisieren** lädt den aktuellen Kanal neu.
+
+Die Funkanalyse zeigt zur ausgewählten Nachricht die Ausbreitungskarte,
+den logischen Pfadverlauf und die Empfangszeiten. Beide Grafiken lassen sich
+vergrößern. Ein Klick auf einen Repeater oder seinen Namen wählt den
+zugehörigen Empfang in Liste und Karte aus. Bei mehreren Empfängen über
+denselben Repeater schalten weitere Klicks in zeitlicher Reihenfolge durch
+die Pfade. **Alle Pfade** hebt die Auswahl auf. Weitere Empfänge zur
+ausgewählten Nachricht lassen sich über **Neue Empfänge anzeigen** übernehmen.
 Die Auswahl-API `/api/channels` liefert nur Namen,
 keine Schlüssel. Nach Änderungen an `channels.json` den Server neu starten und die
 Seite neu laden.
@@ -230,8 +236,8 @@ Grundlage sind die
 und das
 [MeshCore-Paketformat](https://github.com/meshcore-dev/MeshCore/blob/main/docs/packet_format.md).
 In Live zeigt die Hauptzeile den neuesten passenden Empfang, die Details zeigen
-den Scope jedes einzelnen Empfangs. Channels zeigt alle unterschiedlichen
-Scope-Anzeigen der geladenen Empfänge einer Nachricht. Die Anzeige funktioniert
+den Scope jedes einzelnen Empfangs. In Channels lässt sich unter den Observer-Empfängen
+**Scope, Hash und Last Hop** pro Empfang aufklappen. Die Anzeige funktioniert
 auch für bestehende Archiveinträge ohne Datenbankmigration.
 
 Bei `GRP_TXT` zeigt Inhalt den Kanal und Nachrichtentext samt Absendernamen.

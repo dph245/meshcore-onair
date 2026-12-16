@@ -11,7 +11,7 @@ function selectTab(selected) {
   if (selected.id === 'tab-live') render(true, new Set());
   if (selected.id === 'tab-noise') renderNoise((paused ? displayedStatus : status).noise_history || []);
   if (selected.id === 'tab-raw') renderRaw();
-  if (selected.id === 'tab-channels' && !channelsReady) loadChannelMessages();
+  if (selected.id === 'tab-channels') ChannelView.open();
   if (selected.id === 'tab-archive') loadArchiveStats();
   if (selected.id === 'tab-observer-status') connection();
   if (selected.id === 'tab-observers') loadObservers();
@@ -776,102 +776,6 @@ async function searchNodes(more = false) {
 }
 nodesForm.onsubmit = event => { event.preventDefault(); searchNodes(); };
 nodesMore.onclick = () => searchNodes(true);
-
-const channelsForm = document.getElementById('channels-search');
-const channelsSelect = document.getElementById('channels-select');
-const channelsResults = document.getElementById('channels-results');
-const channelsStatus = document.getElementById('channels-status');
-const channelsMore = document.getElementById('channels-more');
-let channelsReady = false, channelsLoading = false, channelsBefore = null;
-const channelGroups = new Map(), channelReceptionIds = new Set();
-function appendChannelReception(item) {
-  if (channelReceptionIds.has(item.id)) return;
-  channelReceptionIds.add(item.id);
-  const p = item.packet;
-  // Match the live view: group receptions by packet hash; missing hashes stay separate.
-  const key = p.observer_hash ? `hash:${p.observer_hash.toUpperCase()}` : `id:${item.id}`;
-  let group = channelGroups.get(key);
-  if (!group) {
-    const entry = text('article', '', 'reception');
-    entry.append(text('div', new Date(p.received_at).toLocaleString(), 'muted'));
-    entry.append(text('div', p.decoded.group_text ?? p.decoded.group_text_status ?? 'Nicht entschlüsselbar', 'channel-message'));
-    const scopes = text('div', '', 'muted');
-    entry.append(scopes);
-    const details = text('details', '');
-    const summary = text('summary', '');
-    details.append(summary);
-    entry.append(details);
-    channelsResults.append(entry);
-    group = {details, summary, scopes, scopeLabels: new Set(), count: 0};
-    channelGroups.set(key, group);
-  }
-  group.count += 1;
-  group.scopeLabels.add(scopeLabel(p.decoded));
-  group.scopes.textContent = `Scope: ${[...group.scopeLabels].join(' · ')}`;
-  group.summary.textContent = group.count === 1
-    ? '1 Empfang · Details'
-    : `${group.count} Empfänge · Details`;
-  const reception = text('div', '', 'reception');
-  reception.append(text('div', new Date(p.received_at).toLocaleString(), 'muted'));
-  reception.append(text('div', `Observer: ${observerLabel(p)}`));
-  reception.append(text('div', `Scope: ${scopeLabel(p.decoded)}`));
-  reception.append(text('div', `Last Hop: ${receptionLastHop(p)} · Pfad: ${p.path} · RSSI: ${measurement(p.rssi, 'dBm')} · SNR: ${measurement(p.snr, 'dB')} · Hash: ${p.observer_hash || '—'}`));
-  group.details.append(reception);
-}
-async function loadChannelMessages(more = false) {
-  if (channelsLoading) return;
-  channelsLoading = true;
-  channelsSelect.disabled = true;
-  channelsMore.disabled = true;
-  channelsForm.querySelector('button').disabled = true;
-  channelsStatus.textContent = 'Nachrichten werden geladen …';
-  try {
-    if (!channelsReady) {
-      const response = await fetch('/api/channels');
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      channelsSelect.replaceChildren();
-      for (const name of result.channels) {
-        const option = text('option', name);
-        option.value = name;
-        channelsSelect.append(option);
-      }
-      channelsReady = true;
-    }
-    if (!more) {
-      channelsBefore = null;
-      channelsMore.hidden = true;
-      channelsResults.replaceChildren();
-      channelGroups.clear();
-      channelReceptionIds.clear();
-    }
-    if (!channelsSelect.value) {
-      channelsStatus.textContent = 'Keine Kanäle konfiguriert.';
-      return;
-    }
-    const query = new URLSearchParams({kind: 'GRP_TXT', channel: channelsSelect.value});
-    if (channelsBefore != null) query.set('before', channelsBefore);
-    const response = await fetch(`/api/archive?${query}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
-    for (const item of result.items) appendChannelReception(item);
-    channelsBefore = result.next_before;
-    channelsMore.hidden = channelsBefore == null;
-    channelsStatus.textContent = channelsResults.children.length
-      ? `${channelGroups.size} Nachrichten · ${channelReceptionIds.size} Empfänge in ${channelsSelect.value} geladen${channelsBefore == null ? ' · Ende der Treffer' : ''}`
-      : `Noch keine Nachrichten in ${channelsSelect.value} gespeichert.`;
-  } catch (error) {
-    channelsStatus.textContent = `Nachrichten konnten nicht geladen werden: ${error.message}. Bitte „Aktualisieren“ versuchen.`;
-  } finally {
-    channelsLoading = false;
-    channelsSelect.disabled = !channelsReady || !channelsSelect.options.length;
-    channelsMore.disabled = false;
-    channelsForm.querySelector('button').disabled = false;
-  }
-}
-channelsForm.onsubmit = event => { event.preventDefault(); loadChannelMessages(); };
-channelsSelect.onchange = () => loadChannelMessages();
-channelsMore.onclick = () => loadChannelMessages(true);
 
 try {
   const restoredTab = sessionStorage.getItem('onair-reload-tab');
