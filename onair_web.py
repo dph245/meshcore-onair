@@ -523,6 +523,16 @@ def index():
     return index_response(STATIC)
 
 
+# Serve only known desktop links. Unknown URLs must still return 404.
+DESKTOP_TABS = (
+    "live", "raw", "observer-status", "observers", "repeaters", "channels",
+    "archive", "nodes", "map", "neighbors", "rf-neighbors", "prefix-explorer",
+    "dx", "routes", "discovery", "trace", "noise", "meshlive",
+)
+for slug in DESKTOP_TABS:
+    app.add_api_route(f"/{slug}", index, methods=["GET"], include_in_schema=False)
+
+
 @app.get("/mobile", response_class=HTMLResponse)
 def mobile():
     return HTMLResponse(render_page(STATIC / 'mobile' / 'index.html', STATIC),

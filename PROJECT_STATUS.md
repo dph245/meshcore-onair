@@ -1,5 +1,16 @@
 # Projektstand
 
+## Direktlinks zu den Desktop-Tabs
+
+Stand 16.12.2026. Alle 18 Tabs haben eigene URLs. Die Startseite und
+`/live` öffnen Live. Der Browser übernimmt den Verlauf und stellt beim
+Neuladen den Tab aus der URL wieder her. Die Pfade stehen in der README.
+`tests/test_assets.py` prüft die HTTP-Routen einschließlich unbekannter
+Pfade. `tests/browser_tab_links.py` prüft Direktaufrufe, Browserverlauf,
+Neuladen, Tastatur und Strg-Klick. 319 Python-Tests und 18 Deno-Skripte
+bestanden, ebenso die Chromium-Tests für MeshLive und alle 18 Tabs bei
+neun Fenstergrößen.
+
 ## Phase 5 – Desktop-Channels
 
 Stand 16.12.2026. Channels zeigt Kanalliste, Messenger-Verlauf und

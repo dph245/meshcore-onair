@@ -169,6 +169,23 @@ Bereich; beim Öffnen ist **Live** ausgewählt. Suchfelder und Ergebnisse bleibe
 beim Wechsel erhalten, der Empfang läuft weiter. Die Tabs sind auch per
 Pfeiltasten sowie Pos1/Ende bedienbar.
 
+Jeder Desktop-Tab hat einen Direktlink. Per Rechtsklick auf den Tab lässt
+sich die Adresse kopieren oder in einem neuen Browser-Tab öffnen. Zurück und
+Vorwärts wechseln die Ansicht. Die URL enthält nur den Tab, keine Filter
+oder ausgewählten Nachrichten. `/` öffnet weiterhin Live.
+
+| Ansicht | Direktlink | Ansicht | Direktlink |
+| --- | --- | --- | --- |
+| Live | `/live` | Rohdaten | `/raw` |
+| Observer | `/observer-status` | Observer A / B | `/observers` |
+| Repeater | `/repeaters` | Channels | `/channels` |
+| Archiv | `/archive` | Nodes | `/nodes` |
+| Map | `/map` | Nachbarn | `/neighbors` |
+| RF-Nachbarn | `/rf-neighbors` | Prefix-Explorer | `/prefix-explorer` |
+| DX | `/dx` | Routen | `/routes` |
+| Discovery | `/discovery` | TRACE | `/trace` |
+| Noise Floor | `/noise` | MeshLive | `/meshlive` |
+
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
 einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf verwendet die Nachrichtengruppierung von
 `/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt

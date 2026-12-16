@@ -7,6 +7,7 @@ import argparse
 import base64
 import json
 import mimetypes
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -74,6 +75,9 @@ def emit(page, packets, kind='update', **fields):
 
 
 def route_page(page, requests, baseline=None):
+    desktop = {'/', *re.findall(r'<a id="tab-[\w-]+" href="([^"]+)"',
+                                (ROOT / 'static/index.html').read_text())}
+
     def route(req):
         parsed = urlparse(req.request.url)
         requests.append(parsed.path + ('?' + parsed.query if parsed.query else ''))
@@ -88,7 +92,7 @@ def route_page(page, requests, baseline=None):
             elif parsed.path == '/api/channels':
                 data = {'channels':[]}
             req.fulfill(json=data); return
-        path = 'static/index.html' if parsed.path == '/' else parsed.path.lstrip('/')
+        path = 'static/index.html' if parsed.path in desktop else parsed.path.lstrip('/')
         if baseline and path in ('static/index.html', 'static/app.js', 'static/style.css'):
             body = subprocess.check_output(['git', 'show', f'{baseline}:{path}'], cwd=ROOT)
         else:
@@ -275,6 +279,7 @@ def main():
         page.wait_for_timeout(5100)
         assert sum('mesh_live=true' in r for r in requests) == count
         # MeshLive keeps its own viewport across reloads, independently of Map.
+        page.locator('#tab-live').click()  # Install the Leaflet probe before MeshLive opens.
         page.reload()
         page.evaluate('''() => {
             const createMap = L.map;
@@ -286,6 +291,7 @@ def main():
         saved = page.evaluate("JSON.parse(localStorage.getItem('onair-meshlive-view'))")
         assert saved == {'center':[53.25,11.75], 'zoom':12}
         assert page.evaluate("JSON.parse(localStorage.getItem('onair-map-view'))") == {'center':[50,8], 'zoom':7}
+        page.locator('#tab-live').click()  # Install the Leaflet probe before MeshLive opens.
         page.reload()
         page.evaluate('''() => {
             const createMap = L.map;

@@ -109,6 +109,20 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await request(self.app, url))[0], 404)
         self.assertEqual((await request(self.app, self.urls()[0], method='POST'))[0], 405)
 
+    async def test_desktop_tab_links(self):
+        import onair_web
+        _, _, index = await request(onair_web.app, '/')
+        links = re.findall(rb'<a id="tab-([\w-]+)" href="([^"]+)"', index)
+        self.assertEqual([slug.decode() for slug, _ in links], list(onair_web.DESKTOP_TABS))
+        for slug, path in links:
+            self.assertEqual(path, b'/' + slug)
+            status, headers, body = await request(onair_web.app, path.decode())
+            self.assertEqual(status, 200, path)
+            self.assertEqual(headers['cache-control'], 'no-cache')
+            self.assertEqual(body, index)
+        for path in ('/unknown-tab', '/channels/unknown', '/api/unknown'):
+            self.assertEqual((await request(onair_web.app, path))[0], 404)
+
     async def test_real_application_versions_all_local_styles_and_scripts(self):
         import onair_web
         from onair_assets import render_page

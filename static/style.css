@@ -13,7 +13,7 @@ tr.packet td{vertical-align:top}td.message{white-space:pre-wrap;overflow-wrap:an
 
 .noise-widget{padding:12px 18px;border-bottom:1px solid var(--border)}.noise-widget h2{font-size:14px;margin:0}.noise-scroll{overflow-x:auto}.noise-chart{display:block;width:100%;min-width:640px;max-height:320px}.noise-chart[hidden]{display:none}.noise-chart text{fill:var(--secondary);font-size:12px}.noise-grid{stroke:var(--border);stroke-width:1}.noise-step{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:miter}.noise-point{fill:var(--bg);stroke:var(--accent);stroke-width:2;cursor:crosshair}.noise-point:hover,.noise-point:focus{fill:var(--strong);stroke:var(--strong);outline:none}.noise-tooltip{min-height:2.5em;color:var(--button-text);overflow-wrap:anywhere}
 
-.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 18px 12px;border-bottom:1px solid var(--border)}.tabs [role="tab"]{padding:8px 14px;color:var(--secondary)}.tabs [aria-selected="true"]{color:var(--bg);background:var(--accent);border-color:var(--accent)}[role="tabpanel"][hidden]{display:none}[role="tabpanel"]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}#panel-live{overflow-x:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 18px 12px;border-bottom:1px solid var(--border)}.tabs [role="tab"]{display:inline-flex;align-items:center;text-decoration:none;background:var(--button-bg);border:1px solid var(--control-border);border-radius:3px;padding:8px 14px;color:var(--secondary)}.tabs [aria-selected="true"]{color:var(--bg);background:var(--accent);border-color:var(--accent)}[role="tabpanel"][hidden]{display:none}[role="tabpanel"]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}#panel-live{overflow-x:auto}
 
 .archive select{font:inherit;background:var(--surface);color:var(--fg);border:1px solid var(--control-border);padding:5px;max-width:100%}.channel-message{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}button:disabled{opacity:.55;cursor:wait}
 
@@ -145,7 +145,7 @@ body:has(> main > #panel-meshlive:not([hidden]))>main{flex:1;min-height:0}
   body:has(> main > #panel-meshlive:not([hidden])) #theme-toggle{grid-column:2;grid-row:1 / 3;min-height:44px}
   body:has(> main > #panel-meshlive:not([hidden]))>.toolbar,body:has(> main > #panel-meshlive:not([hidden]))>footer{display:none}
   body:has(> main > #panel-meshlive:not([hidden]))>.tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 8px;gap:4px;scrollbar-width:thin}
-  body:has(> main > #panel-meshlive:not([hidden]))>.tabs button{flex-shrink:0;min-height:44px;padding:8px 12px}
+  body:has(> main > #panel-meshlive:not([hidden]))>.tabs [role="tab"]{flex-shrink:0;min-height:44px;padding:8px 12px}
   body:has(> main > #panel-meshlive:not([hidden]))>main{overflow:hidden}
   #panel-meshlive:not([hidden]){display:flex;flex-direction:column;gap:6px;padding:6px 8px;overflow:hidden}
   #meshlive-map{flex:1 1 0;min-height:100px;height:auto}

@@ -49,6 +49,7 @@ tests/*
 !tests/browser_meshlive_mobile.py
 
 !tests/browser_responsive.py
+!tests/browser_tab_links.py
 
 !tests/test_assets.py
 

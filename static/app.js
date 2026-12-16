@@ -1,5 +1,8 @@
 const tabs = [...document.querySelectorAll('[role="tab"]')];
-function selectTab(selected) {
+function selectTab(selected, navigate = true) {
+  if (navigate && location.pathname !== selected.pathname) {
+    history.pushState(null, '', selected.pathname);
+  }
   for (const tab of tabs) {
     const active = tab === selected;
     tab.setAttribute('aria-selected', String(active));
@@ -53,10 +56,15 @@ for (const id of ['node-map', 'meshlive-map']) {
   }, {capture: true});
 }
 for (const [index, tab] of tabs.entries()) {
-  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    selectTab(tab);
+  });
   tab.addEventListener('keydown', event => {
     let next;
-    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+    if (event.key === ' ') next = index;
+    else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
     else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = tabs.length - 1;
@@ -477,10 +485,6 @@ function connect() {
     if (revision !== undefined) {
       if (publicViewRevision !== undefined && revision !== publicViewRevision) {
         desynced = true;
-        try {
-          const activeTab = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
-          if (activeTab) sessionStorage.setItem('onair-reload-tab', activeTab.id);
-        } catch { /* A fresh view is available even if session storage is blocked. */ }
         window.location.reload();
         return;
       }
@@ -777,9 +781,11 @@ async function searchNodes(more = false) {
 nodesForm.onsubmit = event => { event.preventDefault(); searchNodes(); };
 nodesMore.onclick = () => searchNodes(true);
 
-try {
-  const restoredTab = sessionStorage.getItem('onair-reload-tab');
-  sessionStorage.removeItem('onair-reload-tab');
-  const tab = tabs.find(item => item.id === restoredTab);
-  if (tab && tab.id !== 'tab-live') selectTab(tab);
-} catch { /* The Live tab remains the default. */ }
+function showLocationTab() {
+  const tab = tabs.find(item => item.pathname === location.pathname) || tabs[0];
+  const focusTab = tabs.includes(document.activeElement);
+  if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab, false);
+  if (focusTab) tab.focus({preventScroll: true});
+}
+window.addEventListener('popstate', showLocationTab);
+showLocationTab();

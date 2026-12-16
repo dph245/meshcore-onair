@@ -5,24 +5,24 @@
 <header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><button id="theme-toggle" class="ui-control" type="button" aria-pressed="false">Lightmode</button></header>
 <div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="pause" class="ui-control ui-control-primary" type="button" aria-pressed="false">Ansicht pausieren</button></div>
 <div class="tabs ui-tabs" role="tablist" aria-label="Ansichten">
-<button id="tab-live" type="button" role="tab" aria-controls="panel-live" aria-selected="true">Live</button>
-<button id="tab-raw" type="button" role="tab" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Rohdaten</button>
-<button id="tab-observer-status" type="button" role="tab" aria-controls="panel-observer-status" aria-selected="false" tabindex="-1">Observer</button>
-<button id="tab-observers" type="button" role="tab" aria-controls="panel-observers" aria-selected="false" tabindex="-1">Observer A / B</button>
-<button id="tab-repeaters" type="button" role="tab" aria-controls="panel-repeaters" aria-selected="false" tabindex="-1">Repeater</button>
-<button id="tab-channels" type="button" role="tab" aria-controls="panel-channels" aria-selected="false" tabindex="-1">Channels</button>
-<button id="tab-archive" type="button" role="tab" aria-controls="panel-archive" aria-selected="false" tabindex="-1">Archiv</button>
-<button id="tab-nodes" type="button" role="tab" aria-controls="panel-nodes" aria-selected="false" tabindex="-1">Nodes</button>
-<button id="tab-map" type="button" role="tab" aria-controls="panel-map" aria-selected="false" tabindex="-1">Map</button>
-<button id="tab-neighbors" type="button" role="tab" aria-controls="panel-neighbors" aria-selected="false" tabindex="-1">Nachbarn</button>
-<button id="tab-rf-neighbors" type="button" role="tab" aria-controls="panel-rf-neighbors" aria-selected="false" tabindex="-1">RF-Nachbarn</button>
-<button id="tab-prefix-explorer" type="button" role="tab" aria-controls="panel-prefix-explorer" aria-selected="false" tabindex="-1">Prefix-Explorer</button>
-<button id="tab-dx" type="button" role="tab" aria-controls="panel-dx" aria-selected="false" tabindex="-1">DX</button>
-<button id="tab-routes" type="button" role="tab" aria-controls="panel-routes" aria-selected="false" tabindex="-1">Routen</button>
-<button id="tab-discovery" type="button" role="tab" aria-controls="panel-discovery" aria-selected="false" tabindex="-1">Discovery</button>
-<button id="tab-trace" type="button" role="tab" aria-controls="panel-trace" aria-selected="false" tabindex="-1">TRACE</button>
-<button id="tab-noise" type="button" role="tab" aria-controls="panel-noise" aria-selected="false" tabindex="-1">Noise Floor</button>
-<button id="tab-meshlive" type="button" role="tab" aria-controls="panel-meshlive" aria-selected="false" tabindex="-1">MeshLive</button>
+<a id="tab-live" href="/live" role="tab" aria-controls="panel-live" aria-selected="true">Live</a>
+<a id="tab-raw" href="/raw" role="tab" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Rohdaten</a>
+<a id="tab-observer-status" href="/observer-status" role="tab" aria-controls="panel-observer-status" aria-selected="false" tabindex="-1">Observer</a>
+<a id="tab-observers" href="/observers" role="tab" aria-controls="panel-observers" aria-selected="false" tabindex="-1">Observer A / B</a>
+<a id="tab-repeaters" href="/repeaters" role="tab" aria-controls="panel-repeaters" aria-selected="false" tabindex="-1">Repeater</a>
+<a id="tab-channels" href="/channels" role="tab" aria-controls="panel-channels" aria-selected="false" tabindex="-1">Channels</a>
+<a id="tab-archive" href="/archive" role="tab" aria-controls="panel-archive" aria-selected="false" tabindex="-1">Archiv</a>
+<a id="tab-nodes" href="/nodes" role="tab" aria-controls="panel-nodes" aria-selected="false" tabindex="-1">Nodes</a>
+<a id="tab-map" href="/map" role="tab" aria-controls="panel-map" aria-selected="false" tabindex="-1">Map</a>
+<a id="tab-neighbors" href="/neighbors" role="tab" aria-controls="panel-neighbors" aria-selected="false" tabindex="-1">Nachbarn</a>
+<a id="tab-rf-neighbors" href="/rf-neighbors" role="tab" aria-controls="panel-rf-neighbors" aria-selected="false" tabindex="-1">RF-Nachbarn</a>
+<a id="tab-prefix-explorer" href="/prefix-explorer" role="tab" aria-controls="panel-prefix-explorer" aria-selected="false" tabindex="-1">Prefix-Explorer</a>
+<a id="tab-dx" href="/dx" role="tab" aria-controls="panel-dx" aria-selected="false" tabindex="-1">DX</a>
+<a id="tab-routes" href="/routes" role="tab" aria-controls="panel-routes" aria-selected="false" tabindex="-1">Routen</a>
+<a id="tab-discovery" href="/discovery" role="tab" aria-controls="panel-discovery" aria-selected="false" tabindex="-1">Discovery</a>
+<a id="tab-trace" href="/trace" role="tab" aria-controls="panel-trace" aria-selected="false" tabindex="-1">TRACE</a>
+<a id="tab-noise" href="/noise" role="tab" aria-controls="panel-noise" aria-selected="false" tabindex="-1">Noise Floor</a>
+<a id="tab-meshlive" href="/meshlive" role="tab" aria-controls="panel-meshlive" aria-selected="false" tabindex="-1">MeshLive</a>
 </div>
 <main>
 <section id="panel-trace" class="archive" role="tabpanel" aria-labelledby="tab-trace" tabindex="0" hidden>
