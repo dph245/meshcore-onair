@@ -748,3 +748,36 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
   box-shadow:0 2px 8px #0003;
 }
 .mobile-mesh pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* Search individual archived receptions. */
+.reception-search {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  padding:12px;
+  gap:8px;
+  background:var(--surface);
+  border-bottom:1px solid var(--rule);
+}
+.reception-search input {
+  min-width:0;
+  font:inherit;
+  background:var(--bg);
+  color:var(--ink);
+  border:1px solid var(--muted);
+  border-radius:9px;
+  padding:8px;
+}
+.reception-search > button { background:var(--mint); }
+.reception-search > div { grid-column:1/-1; display:flex; gap:10px; align-items:center; }
+.archive-summary, .archive-feedback { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.archive-feedback { padding:12px 14px 0; }
+.archive-dates { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.archive-dates input { min-width:0; max-width:100%; }
+.archive-hits .packet-head { flex-wrap:wrap; }
+.archive-footer { padding:0 10px 12px; }
+.archive-footer button { width:100%; }
+.archive-footer .archive-feedback { padding:0 4px 10px; }
+@media (min-height:560px) {
+  .reception-search { position:sticky; top:0; z-index:1; }
+  .archive-hits .packet-card { scroll-margin-top:125px; }
+}

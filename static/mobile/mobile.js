@@ -851,7 +851,7 @@
       : channels?.some(name => hasUnseen(name, activity.get(name)));
     cancelSync();
     newMessages.hidden = true;
-    view.menu = location.pathname === '/mobile/more' || location.pathname === '/mobile/settings';
+    view.menu = ['/mobile/more', '/mobile/settings', '/mobile/archive'].includes(location.pathname);
     const live = location.pathname === '/mobile/live';
     view.mesh = location.pathname === '/mobile/meshlive';
     // Each delta consumer needs its own initial snapshot, including Live ↔ Mesh.
@@ -879,7 +879,12 @@
     if (view.menu) {
       channelsTab.removeAttribute('aria-current');
       moreTab.setAttribute('aria-current', location.pathname === '/mobile/more' ? 'page' : 'location');
-      showMenu();
+      if (location.pathname === '/mobile/archive') {
+        brand.hidden = true;
+        back.hidden = title.hidden = false;
+        title.textContent = 'Archiv';
+        mobileArchive(screen, view.controller.signal, node, action);
+      } else showMenu();
       return;
     }
     back.hidden = title.hidden = !channel;
@@ -1241,8 +1246,8 @@
       }
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
-      panel.append(action('Einstellungen', () => openSection('settings'), 'menu-link'),
-        node('p', '', 'Die mobile Archivrecherche ist für eine kommende Version geplant.'));
+      panel.append(action('Archiv', () => openSection('archive'), 'menu-archive'),
+        action('Einstellungen', () => openSection('settings'), 'menu-link'));
     }
     screen.replaceChildren(panel);
     screen.scrollTop = 0;
@@ -1263,12 +1268,12 @@
   mapTab.addEventListener('click', () => openSection('map'));
   liveTab.addEventListener('click', () => openSection('live'));
   moreTab.addEventListener('click', () => {
-    if (location.pathname === '/mobile/settings') back.click();
+    if (current.menu && location.pathname !== '/mobile/more') back.click();
     else openSection('more');
   });
   back.addEventListener('click', () => {
     if (current.menu && !history.state?.fromMobile) {
-      openSection(location.pathname === '/mobile/settings' ? 'more' : 'channels', true);
+      openSection(location.pathname === '/mobile/more' ? 'channels' : 'more', true);
     } else history.back();
   });
   channelsTab.addEventListener('click', () => {

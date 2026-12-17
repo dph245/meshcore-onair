@@ -34,6 +34,11 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
   haben eine gestrichelte Umrandung. Die Detailkarte lässt sich durch
   Wischen oder Tippen auf den Griff vergrößern. Die Übersicht passt sich bei
   Drehung an, ein individuell gewählter Ausschnitt behält seine Zoomstufe.
+- „Mehr → Archiv“ öffnet `/mobile/archive`. Suche und Filter bleiben ab
+  560 px Höhe beim Scrollen sichtbar. Die Karten verwenden die Darstellung
+  von Live mit lokalem Empfangsdatum und Uhrzeit. Jede Karte steht für einen
+  einzelnen Empfang. Die Details öffnen über der Liste und erhalten die
+  Leseposition.
 - Neue Ansichten erhalten eine explizite Serverroute und müssen bei direktem
   Aufruf und Neuladen funktionieren. Ausstehende Abrufe beim Ansichtswechsel
   abbrechen. Verdeckte Ansichten dürfen den sichtbaren Inhalt nicht ersetzen.
@@ -62,4 +67,5 @@ PYTHONPATH=. .venv/bin/python tests/browser_mobile_live.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_packets.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_map.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_mesh.py
+PYTHONPATH=. .venv/bin/python tests/browser_mobile_search.py
 ```

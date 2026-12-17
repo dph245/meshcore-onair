@@ -2,6 +2,22 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 6 – Mobiles Archiv
+
+Stand 17.12.2026. [Archivrecherche](static/mobile/archive.js) über Mehr
+oder `/mobile/archive`. Explizite Suche mit Zeitraum, Typ und Kanal,
+30 einzelne Empfänge pro Seite und gemeinsame Kartendarstellung mit
+[Mobile Live](static/mobile/live.js). Die vorhandene öffentliche Suche
+`/api/archive` bleibt unverändert. Keine Änderung an MQTT, Archivschema,
+Desktop oder WebSocket-Format.
+
+319 Python-Tests, Desktop-Archiv und alle sechs mobilen Chromium-Skripte
+bestanden. Der [Suchtest](tests/browser_mobile_search.py) prüfte die ASGI-App
+mit temporärem SQLite-Archiv bei 320, 393 und 430 px Breite in beiden Themes.
+Abgedeckt sind gleiche Hashes, Zeitgrenzen, ungültige Zeiträume, leere Treffer,
+Leseposition, JSON, Nachladen nach HTTP 503 und geänderte öffentliche
+Sichtbarkeit. Kein physisches Gerät und keine Produktivdatenbank.
+
 ## Sprint 5 – Mobile Mesh Live
 
 Stand 17.12.2026. [Mesh Live](static/mobile/mesh.js) unter `/mobile/meshlive`

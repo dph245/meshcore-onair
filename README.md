@@ -198,6 +198,18 @@ Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
 Geräteeinstellung setzen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
 
+**Mobiles Archiv** unter „Mehr → Archiv“ oder `/mobile/archive` durchsucht
+einzelne Empfänge. „Suchen“ ohne Eingabe zeigt die neuesten Empfänge.
+Mit einem Suchbegriff lassen sich Text, Node, Hop oder Hash finden. Unter
+„Filter“ stehen Pakettyp, Kanal und Zeitraum zur Wahl. Die Schnellwahl umfasst
+1, 6, 24 oder 168 Stunden vor Suchbeginn. Eigene Zeitgrenzen gelten in
+Ortszeit des Geräts. „Filter löschen“ behält den Suchtext bei.
+
+Jede Seite lädt bis zu 30 Empfänge. „Weitere Empfänge“ verwendet dieselben
+Zeitgrenzen und Filter wie die erste Seite. Auch bei gleichem Hash bleiben
+Empfänge getrennt. Die Karte nennt die OnAir-Empfangszeit. Antippen öffnet
+die Details mit Observer, Signalwerten, Pfadinformationen und JSON-Daten.
+
 **Mobile Mesh Live** (`/mobile/meshlive`) zeigt neue Empfänge auf der Karte.
 Durchgezogene Linien führen vom letzten zuordenbaren Sender zum Observer.
 Gestrichelte Linien verbinden aufeinanderfolgende Hops im Flood-Pfad.
