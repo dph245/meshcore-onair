@@ -182,6 +182,46 @@ class AdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state[0], 200, state)
         return cookie, decode(state)['csrf_token']
 
+    async def test_backup_boundary_session_and_download(self):
+        from hashlib import sha256
+        import gzip
+        path = '/api/admin/backup'
+        self.addCleanup(self.auth.backups.close)
+        self.assertEqual((await request(path))[0], 401)
+        self.assertEqual((await request('/api/admin/database'))[0], 401)
+        cookie, csrf = await self.login()
+        self.assertEqual((await request(path, cookie=cookie, peer=OUTSIDE))[0], 404)
+        self.assertEqual((await request(path, method='POST', origin=ORIGIN, cookie=cookie, data={}))[0], 403)
+        self.assertEqual((await request(path, method='POST', origin='https://invalid.test',
+                                        cookie=cookie, csrf=csrf, data={}))[0], 403)
+        info = decode(await request('/api/admin/database', cookie=cookie))
+        self.assertEqual(info['schema'], 19)
+        self.assertEqual(info['packets'], 1)
+        self.assertGreater(info['required'], info['size'])
+        result = await request(path, method='POST', origin=ORIGIN, cookie=cookie, csrf=csrf, data={})
+        self.assertEqual(result[0], 202)
+        for _ in range(100):
+            job = decode(await request(path, cookie=cookie))
+            if job['phase'] in ('ready', 'error'):
+                break
+            await asyncio.sleep(.02)
+        self.assertEqual(job['phase'], 'ready')
+        url = path + '/' + job['id']
+        other, _ = await self.login()
+        self.assertEqual((await request(url))[0], 401)
+        self.assertEqual((await request(url, cookie=other))[0], 404)
+        self.assertEqual(decode(await request(path, cookie=other)), {'phase': 'busy'})
+        for _ in range(2):
+            code, headers, body = await request(url, cookie=cookie)
+            self.assertEqual(code, 200)
+            self.assertEqual(headers[b'cache-control'], b'no-store')
+            self.assertEqual(headers[b'content-type'], b'application/gzip')
+            self.assertIn(b'.sqlite3.gz', headers[b'content-disposition'])
+            self.assertEqual(sha256(body).hexdigest(), job['sha256'])
+            self.assertTrue(gzip.decompress(body).startswith(b'SQLite format 3'))
+        await request('/api/admin/logout', method='POST', origin=ORIGIN, cookie=cookie, csrf=csrf, data={})
+        self.assertIsNone(self.auth.backups.file)
+
     async def test_default_off_and_network_gate_do_not_change_public_routes(self):
         detail = f'/api/admin/repeaters/{MOVED}'
         routes = (

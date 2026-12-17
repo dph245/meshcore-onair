@@ -20,6 +20,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 
+from onair_admin_backup import Backups
+
 COOKIE = '__Host-onair-admin'
 COOKIE_FLAGS = dict(secure=True, httponly=True, samesite='strict', path='/')
 MAX_AGE = 8 * 3600
@@ -118,6 +120,7 @@ class AdminAuth:
             self.passkeys = Passkeys(passkey_db, origin, parsed.hostname)
         else:
             self.salt, self.digest = verifier
+        self.backups = Backups()
         self.sessions = OrderedDict()
         self.attempts = OrderedDict()
         self.lock = Lock()
@@ -168,7 +171,7 @@ class AdminAuth:
     def _prune_sessions(self, now):
         for key, entry in list(self.sessions.items()):
             if now - entry.created >= MAX_AGE or now - entry.last_seen >= IDLE_AGE:
-                del self.sessions[key]
+                self.backups.discard(self.sessions.pop(key))
 
     def take_attempt(self, bucket):
         now = time.monotonic()
@@ -202,9 +205,11 @@ class AdminAuth:
             now = time.monotonic()
             self._prune_sessions(now)
             self.attempts.pop(attempt_bucket, None)
-            self.sessions.pop(_key(previous_token), None)
+            previous = self.sessions.pop(_key(previous_token), None)
+            if previous:
+                self.backups.discard(previous)
             if len(self.sessions) >= 128:
-                self.sessions.popitem(last=False)
+                self.backups.discard(self.sessions.popitem(last=False)[1])
             token = token_urlsafe(32)
             session = Session(address, token_urlsafe(32), now, now)
             self.sessions[_key(token)] = session
@@ -223,10 +228,14 @@ class AdminAuth:
 
     def logout(self, token):
         with self.lock:
-            self.sessions.pop(_key(token), None)
+            entry = self.sessions.pop(_key(token), None)
+            if entry:
+                self.backups.discard(entry)
 
     def revoke_sessions(self):
         with self.lock:
+            for entry in self.sessions.values():
+                self.backups.discard(entry)
             self.sessions.clear()
 
     def confirm_changes(self, session, proposal, token=None):

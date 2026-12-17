@@ -500,6 +500,55 @@ Byte bleiben wie im vorhandenen Parser aufgelöst. Die Tabellenzeit kommt vom
 Observer; die Details enthalten zusätzlich die lokale Empfangszeit mit Zeitzone.
 Andere Payload-Typen werden weiterhin als Hex in den Details angezeigt.
 
+## Datenbank und Sicherung
+
+Im geschützten Bereich `/admin` **Datenbank & Sicherung** öffnen. Erst beim
+Aufklappen lädt OnAir Schema-Version, logische Datenbankgröße, Paketanzahl,
+freien Platz und die letzte erfolgreich erstellte Sicherung seit Dienststart.
+Die Paketanzahl stammt aus der zwischengespeicherten Archivstatistik.
+Die letzte Sicherung bezeichnet den Stand der Kopie. Sie belegt keinen
+erfolgreichen Download.
+
+1. **Sicherung erstellen** wählen. OnAir prüft den Platz und zeigt den
+   Fortschritt der Kopie, Integritätsprüfung, Komprimierung und Prüfsumme.
+   Der Empfang bleibt aktiv. Bei geschlossenem Abschnitt oder ausgeblendetem
+   Tab läuft der Auftrag weiter. Erneutes Öffnen zeigt den aktuellen Stand.
+2. Nach der Prüfung den Link `onair-YYYYMMDD-HHMMSSZ.sqlite3.gz` wählen.
+   Stand und Ablaufzeit sind UTC. Die Datei ist für 30 Minuten ab Fertigstellung
+   in der erstellenden Admin-Sitzung verfügbar. Bei Abmeldung oder Dienstende
+   verfällt der Zugriff. Eine neue Sicherung ersetzt den vorherigen Download.
+   Pro Dienst ist nur ein Auftrag oder Download zugleich möglich.
+3. Datei geschützt ablegen und die angezeigte SHA-256-Prüfsumme mit
+   `sha256sum DATEINAME.sqlite3.gz` vergleichen. Zum Prüfen an einem
+   separaten Ort mit `gzip -dk DATEINAME.sqlite3.gz` entpacken und
+   `sqlite3 -readonly DATEINAME.sqlite3 'PRAGMA integrity_check;'` ausführen.
+   Erwartet wird `ok`. Die laufende Datenbank dabei unangetastet lassen.
+
+**Vertraulichkeit.** Die Datei ist unverschlüsselt und enthält das vollständige
+Archiv einschließlich intern gespeicherter Standorte, ausgeblendeter Pakete,
+Admin-Notizen und gegebenenfalls alter Daten in freien SQLite-Seiten.
+Die separate Passkey-Datenbank, Passwort-Verifier, Konfigurationsdateien und
+`.env` werden nicht mitgesichert. Es gibt keinen Upload oder Restore in Sprint 17.
+
+**Betrieb.** Die [SQLite Online Backup API](https://sqlite.org/backup.html)
+liest einen festen Stand im WAL-Modus. Noch nicht in SQLite gespeicherte
+Empfänge und spätere Commits sind darin nicht enthalten. Während der Kopie
+kann das WAL wachsen. Die Leseverbindung schließt vor der Prüfung der
+eigenständigen Kopie mit `integrity_check`, Schema-Version und letzter Paket-ID.
+Die Sicherung benötigt anfangs freien Platz von 202 % der logischen Größe
+plus 512 MiB Reserve im Archivverzeichnis. Die laufende Platzprüfung kann
+gleichzeitigen externen Speicherverbrauch nicht ausschließen. Für die
+Kopierphase gilt ein Zeitlimit von einer Stunde. Besonders große Archive
+können CPU und Datenträger auch während der anschließenden Prüfung belasten.
+
+Der temporäre Ordner `.onair-export-*` wird nach der Komprimierung oder
+einem regulären Fehler entfernt. Nach einem harten Prozessabbruch auf
+verwaiste Kopien prüfen. Die komprimierte Datei liegt in einer privaten
+temporären Datei. Start, Ergebnis und Download werden im Dienstlog vermerkt.
+Die geschützten Routen nutzen die bestehende Admin-Sitzung. Der Start über
+`POST /api/admin/backup` erfordert die vorhandene Origin- und CSRF-Prüfung.
+Die Proxy-Grenze für kleine Admin-Anfragen bleibt bestehen.
+
 ## SQLite-Archiv und gelernte Namen
 
 Das Widget **Noise Floor · Raw / Step** zeigt je Observer die letzten 500 gültigen

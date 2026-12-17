@@ -10,6 +10,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from webauthn.helpers.exceptions import WebAuthnException
 
 from onair_admin_auth import COOKIE, COOKIE_FLAGS, LOGIN_INTERVAL, MAX_AGE
+from onair_admin_backup import information
 from onair_admin_history import TraceIndexPending
 from onair_admin_passkeys import PasskeyBusy, PasskeyDenied
 import onair_admin_repeaters as repeaters
@@ -160,6 +161,35 @@ def logout(request: Request):
     request.app.state.admin_auth.logout(request.cookies.get(COOKIE, ''))
     response = Response(status_code=204)
     response.delete_cookie(COOKIE, **COOKIE_FLAGS)
+    return response
+
+
+@router.get('/api/admin/database')
+def database_info(request: Request):
+    try:
+        return dict(information(request.app.state.archive), last=request.app.state.admin_auth.backups.last)
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(503, 'Datenbankinformationen nicht verfügbar.') from exc
+
+
+@router.post('/api/admin/backup', status_code=202)
+def create_backup(request: Request):
+    backups = request.app.state.admin_auth.backups
+    if not backups.start(request.app.state.archive.path, request.state.admin_session):
+        raise HTTPException(409, 'Eine Sicherung oder ein Download ist bereits aktiv.')
+    return backups.status(request.state.admin_session)
+
+
+@router.get('/api/admin/backup')
+def backup_status(request: Request):
+    return request.app.state.admin_auth.backups.status(request.state.admin_session)
+
+
+@router.get('/api/admin/backup/{key}')
+def download_backup(request: Request, key: str):
+    response = request.app.state.admin_auth.backups.download(request.state.admin_session, key)
+    if response is None:
+        raise HTTPException(404, 'Sicherung nicht verfügbar.')
     return response
 
 

@@ -4,6 +4,9 @@ from contextlib import ExitStack, asynccontextmanager, closing, suppress
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address
 import logging
+import gzip
+import hashlib
+import sqlite3
 from pathlib import Path
 from secrets import token_urlsafe
 import socket
@@ -85,6 +88,21 @@ def workflow(origin, password, received, confidential_query, archive, first_trac
         [cookie] = [value for value in context.cookies() if value['name'] == COOKIE]
         assert cookie['httpOnly'] and cookie['secure'] and cookie['sameSite'] == 'Strict'
         assert page.evaluate('document.cookie') == ''
+        page.locator('#admin-backup summary').click()
+        expect(page.locator('#backup-info')).to_contain_text('Schema')
+        page.locator('#backup-start').click()
+        expect(page.locator('#backup-download')).to_be_visible(timeout=10000)
+        with page.expect_download() as download:
+            page.locator('#backup-download').click()
+        data = download.value.path().read_bytes()
+        assert download.value.suggested_filename.endswith('.sqlite3.gz')
+        expect(page.locator('#backup-digest')).to_have_text(hashlib.sha256(data).hexdigest())
+        snapshot = archive.path.parent / 'browser-download.sqlite3'
+        snapshot.write_bytes(gzip.decompress(data))
+        with closing(sqlite3.connect(snapshot)) as copy:
+            assert copy.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+            assert copy.execute('SELECT COUNT(*) FROM packets').fetchone()[0] > 0
+        page.locator('#admin-backup summary').click()
         page.get_by_label('Name, 6-stelliges Präfix oder vollständiger Public Key').fill(MOVED.upper())
         page.get_by_role('button', name='Suchen', exact=True).click()
         expect(page.locator('#admin-results')).to_contain_text(MOVED)
@@ -288,7 +306,7 @@ def main():
         workflow(origin, password, received, secret, archive, first_trace)
         assert any('/api/map-nodes' in entry for entry in entries)
         assert not any('/admin/' in entry or password in entry or secret in entry for entry in entries)
-    print('Admin Chromium: HTTPS, Ignore und Freigabe, Audit, TRACE-Historie, geplanter Standort, Logout und Zugriffslogs bestanden')
+    print('Admin Chromium: HTTPS, Backup-Download mit SHA-256 und Integrität, Ignore und Freigabe, Audit, TRACE-Historie, geplanter Standort, Logout und Zugriffslogs bestanden')
 
 
 if __name__ == '__main__':

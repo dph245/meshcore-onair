@@ -2,6 +2,24 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 17 – Datenbank und Sicherung
+
+Stand 17.12.2026. Der [Admin-Export](README.md#datenbank-und-sicherung)
+kopiert das SQLite-Archiv im Hintergrund, prüft die eigenständige Kopie,
+komprimiert sie und stellt eine sitzungsgebundene Datei mit SHA-256 bereit.
+Kein Schemawechsel. Sprint 18 (Restore) und der optionale Sprint 19
+(Automatisierung) stehen in der Roadmap. Sprint 9 läuft parallel weiter.
+
+330 Python-Tests bestanden. [Backup-Tests](tests/test_admin_backup.py)
+prüfen den festen WAL-Stand trotz gleichzeitigem Commit, eine veränderte
+Kopie, Speicherknappheit, Kompressionsfehler, konkurrierende Aufträge,
+Abmeldung, Downloadabbruch und Ablauf. [Admin-HTTP](tests/test_admin.py)
+prüft Sitzungsbindung, Origin und CSRF. Lokales HTTPS mit Chromium und
+temporärem Archiv bestätigte Download, Prüfsumme und Integrität nach dem
+Entpacken. Separater Passkey-Test mit virtuellem Authenticator bestanden.
+Keine Lastmessung am Produktivarchiv, kein VPS-Test und kein MQTT-Livetest.
+Bekannte SQLite-ResourceWarnings der Admin-Historie bestehen fort.
+
 ## Sprint 16 – Personalisierung
 
 Stand 17.12.2026. [Mein OnAir](README.md#persönliche-einstellungen)

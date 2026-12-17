@@ -406,6 +406,84 @@
     }
   });
 
+  const backupPanel = el('admin-backup');
+  const start = el('backup-start');
+  const refresh = el('backup-refresh');
+  const progress = el('backup-progress');
+  const phases = {copy: 'SQLite-Kopie erstellen', verify: 'Integrität prüfen',
+    compress: 'Mit Gzip komprimieren', hash: 'SHA-256 berechnen'};
+  const bytes = n => {
+    const unit = n >= 2 ** 30 ? 3 : n >= 2 ** 20 ? 2 : n >= 1024 ? 1 : 0;
+    return (n / 1024 ** unit).toLocaleString('de-DE', {maximumFractionDigits: 2}) + [' B', ' KiB', ' MiB', ' GiB'][unit];
+  };
+  let poll, loading = false, info;
+  function showDatabase(data) {
+    const fields = [['Schema', data.schema], ['Datenbank', bytes(data.size)],
+      ['Archivierte Pakete', data.packets?.toLocaleString('de-DE') ?? '—'],
+      ['Freier Speicher', bytes(data.free)], ['Für Sicherung benötigt', bytes(data.required)],
+      ['Letzte Sicherung seit Dienststart', formatTime(data.last)]];
+    el('backup-info').replaceChildren(...fields.map(([label, value]) => {
+      const field = make('div');
+      field.append(make('dt', label), make('dd', value));
+      return field;
+    }));
+  }
+  async function checkBackup(mode = 'status') {
+    clearTimeout(poll);
+    if (loading || !csrf || !backupPanel.open || document.hidden) return;
+    loading = start.disabled = refresh.disabled = true;
+    if (mode === 'start') {
+      el('backup-result').hidden = true;
+      status('backup-status', 'Sicherung wird gestartet …');
+    }
+    try {
+      if (mode === 'refresh' || !info) {
+        info = await api('/database');
+        showDatabase(info);
+      }
+      const job = await api('/backup', mode === 'start' ? {method: 'POST', body: {}} : {});
+      const active = Boolean(phases[job.phase]);
+      progress.hidden = !active;
+      el('backup-result').hidden = job.phase !== 'ready';
+      if (active) {
+        if (job.percent == null) progress.removeAttribute('value');
+        else progress.value = job.percent;
+        status('backup-status', phases[job.phase] + (job.percent == null ? ' …' : ' · ' + job.percent + ' %'));
+        poll = setTimeout(checkBackup, 1500);
+        return;
+      }
+      if (job.phase === 'busy') {
+        status('backup-status', 'Eine andere Sitzung verwendet die Sicherungsfunktion.');
+        return;
+      }
+      if (job.phase === 'ready') {
+        const link = el('backup-download');
+        link.href = '/api/admin/backup/' + job.id;
+        link.download = job.name;
+        link.textContent = job.name + ' herunterladen · ' + bytes(job.size);
+        el('backup-digest').textContent = job.sha256;
+        el('backup-snapshot').textContent = 'Stand ' + formatTime(job.created) + ' · Schema ' + job.schema
+          + ' · Letzte Paket-ID ' + (job.last_id ?? '—') + ' · Verfügbar bis ' + formatTime(job.expires);
+        info.last = job.created;
+        showDatabase(info);
+        status('backup-status', 'Integrität geprüft. Eine neue Sicherung ersetzt diesen Download.');
+        poll = setTimeout(() => checkBackup('refresh'), Math.max(1000, job.expires * 1000 - Date.now() + 1000));
+      } else if (job.phase === 'error') status('backup-status', job.message, true);
+      else if (info.free < info.required) status('backup-status', 'Zu wenig freier Speicher.', true);
+      else status('backup-status', 'Die Sicherung läuft im Hintergrund. Der Empfang bleibt aktiv.');
+      start.disabled = info.free < info.required;
+    } catch (error) {
+      progress.hidden = el('backup-result').hidden = true;
+      status('backup-status', error.message, true);
+    } finally {
+      loading = refresh.disabled = false;
+    }
+  }
+  start.onclick = () => checkBackup('start');
+  refresh.onclick = () => checkBackup('refresh');
+  backupPanel.ontoggle = () => checkBackup('refresh');
+  document.addEventListener('visibilitychange', () => checkBackup('refresh'));
+
   el('admin-logout').addEventListener('click', async () => {
     try {
       await api('/logout', {method: 'POST', body: {}});
@@ -416,6 +494,7 @@
   });
   api('/session').then(session => {
     csrf = session.csrf_token;
+    checkBackup('refresh');
     loadList();
   }).catch(error => status(listStatus, error.message, true));
 })();

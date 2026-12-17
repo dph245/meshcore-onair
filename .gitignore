@@ -100,3 +100,4 @@ tests/*
 !tests/browser_mobile_pwa.py
 !tests/browser_mobile_network.py
 !tests/browser_personal.py
+!tests/test_admin_backup.py

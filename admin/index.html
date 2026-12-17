@@ -17,6 +17,23 @@
   <button id="admin-logout" type="button">Abmelden</button>
 </header>
 <main class="admin">
+  <details class="archive" id="admin-backup">
+    <summary>Datenbank &amp; Sicherung</summary>
+    <p>Das vollständige Archiv enthält auch ausgeblendete Empfänge, Standorte und interne Notizen.
+      Die Datei ist komprimiert, aber unverschlüsselt. Bitte geschützt ablegen.</p>
+    <dl id="backup-info"></dl>
+    <div class="admin-actions">
+      <button id="backup-start" type="button" disabled>Sicherung erstellen</button>
+      <button id="backup-refresh" type="button">Aktualisieren</button>
+    </div>
+    <p role="status" id="backup-status"></p>
+    <progress id="backup-progress" max="100" aria-label="Fortschritt im aktuellen Schritt" hidden></progress>
+    <div id="backup-result" hidden>
+      <a id="backup-download" download></a>
+      <p id="backup-snapshot"></p>
+      <p>SHA-256 der Gzip-Datei<br><code id="backup-digest"></code></p>
+    </div>
+  </details>
   <details class="archive" id="admin-packet-diagnostics">
     <summary>Funkdiagnose im Archiv</summary>
     <p>Zeigt archivierte Empfänge und ihre Bewertung nach den aktuellen Veröffentlichungsregeln.</p>

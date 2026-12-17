@@ -27,9 +27,10 @@ für Smartphones konzipiert.
 
 Der jeweilige Umsetzungs- und Teststand steht in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-## Sprints 9 bis 16
+## Sprints 9 bis 19
 
-Stand 17.12.2026 ist die Software für Sprints 10 bis 16 umgesetzt. Die mobilen
+Stand 17.12.2026 ist die Software für Sprints 10 bis 17 umgesetzt.
+Sprint 18 ist geplant, Sprint 19 optional. Die mobilen
 Praxistests aus Sprint 9 laufen parallel weiter. Die [Personalisierung](README.md#persönliche-einstellungen) gilt je Browser und Oberfläche.
 
 | Sprint | Ziel | Umfang |
@@ -42,6 +43,9 @@ Praxistests aus Sprint 9 laufen parallel weiter. Die [Personalisierung](README.m
 | 14 | Netzwerk-Dashboard | Netzzustand, Aktivität, Kennzahlen und zeitliche Entwicklung |
 | 15 | Mobile Erweiterungen | Repeater, Observer und kompakter Netzwerkstatus unter `/mobile` |
 | 16 | Personalisierung | Favoriten, gespeicherte Filter und individuelle Startansicht |
+| 17 | [Datenbank und Sicherung](README.md#datenbank-und-sicherung) | Geschützte Datenbankinformationen, konsistentes SQLite-Online-Backup, Fortschritt, Integritätsprüfung, Gzip-Download und SHA-256 |
+| 18 | Wiederherstellung | Begrenzter Upload, isoliertes Entpacken, Integritäts-, Schema- und Platzprüfung, Vergleich, erneute Bestätigung, geprüfte Rückfallsicherung, Writer-Stopp, kontrollierter Wechsel und Neustart mit HTTP-, WebSocket- und MQTT-Prüfung sowie Rückfall bei Fehlern |
+| 19 | Automatische Sicherungen (optional) | Zeitplan, Aufbewahrungsregeln, Speicherüberwachung und Protokollierung |
 
 Für Desktop gilt das [Designsystem](DESIGN_SYSTEM.md). Archiv, Repeater,
 Observer und Karten sollen sich direkt verlinken lassen. Bestehende Analysen

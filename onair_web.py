@@ -476,7 +476,10 @@ async def lifespan(app):
         pump = asyncio.create_task(dashboard.pump())
         yield
     finally:
+        auth = app.state.admin_auth
         app.state.admin_auth = None
+        if auth:
+            await asyncio.to_thread(auth.backups.close)
         try:
             if client is not None:
                 client.disconnect()

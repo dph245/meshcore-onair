@@ -38,3 +38,11 @@
   .admin-workspace { grid-template-columns: minmax(0, 1fr); }
   .admin-detail { border-inline-start: 0; }
 }
+
+#admin-backup summary { cursor: pointer; font-weight: 650; }
+#backup-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+#backup-info div { border-inline-start: 2px solid var(--border); padding-inline: 10px; }
+#backup-info dd { margin-bottom: 0; font-variant-numeric: tabular-nums; }
+#backup-progress { width: min(460px, 100%); accent-color: var(--accent); }
+#backup-result { border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
+#backup-download { font-weight: bold; }
