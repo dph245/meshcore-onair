@@ -312,7 +312,13 @@ Die Auswahl-API `/api/channels` liefert nur Namen,
 keine Schlüssel. Nach Änderungen an `channels.json` den Server neu starten und die
 Seite neu laden.
 
-Im Tab **Live** filtert **Repeater filtern** sofort nach Hash oder Namen, auch nach
+Im Tab **Live** durchsucht **Suche** den lokalen Puffer nach Paket-Hash,
+Observer-Name und -ID, Kanal, Nachricht, dekodierter Zusammenfassung,
+ADVERT-Name und -Schlüssel, Scope und Hop-Kennungen. Die Auswahllisten
+für Pakettyp und Route ergänzen sich mit den beobachteten Werten.
+Alle aktiven Filter müssen auf denselben Empfang zutreffen.
+
+**Repeater filtern** sucht gezielt nach Hash oder Namen, auch nach
 Teilen davon und unabhängig von Groß-/Kleinschreibung. Gesucht wird im letzten Hop
 von Flood-Paketen sowie im Public Key und Namen gültiger direkter Repeater-ADVERTs.
 Namen stammen aus der vorhandenen Namensauflösung zum Empfangszeitpunkt;
@@ -323,6 +329,12 @@ der Empfangsgruppe bleibt erhalten, die Zahl passender Empfänge wird zusätzlic
 **Zurücksetzen** zeigt wieder alle Pakete. Der Filter bleibt beim Tabwechsel und
 WebSocket-Reconnect erhalten und funktioniert auch in der pausierten Ansicht.
 Empfang und Archivierung laufen unabhängig vom Filter weiter.
+
+Über die Uhrzeit lassen sich die Gruppendetails öffnen. Die Zahl bekannter
+Observer und der beste SNR beziehen sich auf die angezeigten gespeicherten
+Empfänge. „Nur diesen Observer“ übernimmt die Station eines Empfangs als
+zusätzlichen Filter. Auf breiten Bildschirmen stehen Empfangspfad und
+Rohdaten nebeneinander.
 
 Zeit | Typ | Route | Scope | Inhalt | Last Hop / Pfad | RSSI | SNR | Hops | Hash / Empfänge
 

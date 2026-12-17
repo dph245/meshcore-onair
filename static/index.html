@@ -435,12 +435,13 @@
 <section id="panel-live" class="ui-panel" role="tabpanel" aria-labelledby="tab-live" tabindex="0">
 <button id="live-filter-toggle" type="button" aria-expanded="false" aria-controls="live-filter-controls">Paketfilter</button>
 <div id="live-filter-controls" class="live-filter ui-filters">
-<label for="live-repeater">Repeater filtern</label>
-<input id="live-repeater" class="ui-control" type="search" placeholder="Hash oder Name (auch Teile)" maxlength="200" aria-describedby="live-filter-help" autocomplete="off">
-<label for="live-observer">Observer</label>
-<select id="live-observer" class="ui-control"><option value="">Alle Observer</option></select>
+<label>Suche<input id="live-search" class="ui-control" type="search" placeholder="Inhalt, Kanal, Name oder Hash" maxlength="200" autocomplete="off"></label>
+<label>Repeater filtern<input id="live-repeater" class="ui-control" type="search" placeholder="Letzter Hop oder ADVERT" maxlength="200" aria-describedby="live-filter-help" autocomplete="off"></label>
+<label>Observer<select id="live-observer" class="ui-control"><option value="">Alle Observer</option></select></label>
+<label>Pakettyp<select id="live-type" class="ui-control"><option value="">Alle Typen</option></select></label>
+<label>Route<select id="live-route" class="ui-control"><option value="">Alle Routen</option></select></label>
 <button id="live-filter-reset" class="ui-control" type="button">Zurücksetzen</button>
-<p id="live-filter-help" class="muted">Letzter Hop bei Flood-Paketen oder direkte Repeater-ADVERTs · Groß-/Kleinschreibung egal.</p>
+<p id="live-filter-help" class="muted">Repeaterfilter: letzter Hop bei Flood-Paketen oder direkte Repeater-ADVERTs. Alle Filter gelten für denselben Empfang.</p>
 <p id="live-filter-status" role="status"></p>
 </div>
 <div class="live-table-scroll ui-table-scroll" tabindex="0" role="region" aria-label="Live-Pakete, horizontal scrollbar"><table class="ui-table"><thead><tr><th>Zeit</th><th>Typ</th><th>Route</th><th title="Scope des Empfangs; bei unbekannter Region wird Transport-Code 1 angezeigt">Scope</th><th>Inhalt</th><th>Last Hop / Pfad</th><th>RSSI</th><th>SNR</th><th>Hops</th><th>Hash / Empfänge</th></tr></thead><tbody id="packets"></tbody></table></div><p id="empty">Noch keine RX-Pakete empfangen. Die Ansicht aktualisiert sich automatisch.</p></section>

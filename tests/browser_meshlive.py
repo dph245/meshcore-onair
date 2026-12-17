@@ -317,6 +317,8 @@ def main():
         page.locator('#meshlive-refresh').click()
         page.wait_for_selector('#meshlive-map .leaflet-marker-icon[title="Updated Manual [36477e]"]')
         emit(page, [], 'snapshot', seq=20)
+        # A snapshot reloads nodes asynchronously. Only live deltas after bootstrap animate.
+        page.wait_for_function("document.querySelector('#meshlive-status').textContent.includes('5 Nodes · Live')")
         page.evaluate('window.__meshStrokes=[]')
         p = packet(999, hops=['3647','aabb'], hash_value='MANUAL')
         page.evaluate('data => __sockets.at(-1).onmessage({data: JSON.stringify(data)})',

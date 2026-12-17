@@ -2,6 +2,22 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 12 – Live View
+
+Stand 17.12.2026. Suche nach Inhalt, Kanal, Kennungen und Hash sowie
+Auswahl nach Pakettyp und Route. Alle Filter gelten je Empfang. Die
+Gruppenübersicht zählt bekannte Observer und zeigt den besten SNR der
+sichtbaren gespeicherten Empfänge. Über „Nur diesen Observer“ lässt sich
+die Auswahl eingrenzen. Empfangsweg und Paketbytes stehen auf breiten
+Bildschirmen nebeneinander. Keine Änderungen an WebSocket, MQTT oder Archiv.
+
+18 Deno-Skripte und Chromium-Tests für Live-Filter, Live-Rendering, responsive
+Darstellung und Mesh Live mit lokalen Daten bestanden. Der Payload-Test
+prüft den aktuellen Archivcontainer. Nach einem Timeout wartet der
+Mesh-Live-Test beim manuellen Knoten nach dem Snapshot auf die abgeschlossene
+Knotenaktualisierung. Auch der unveränderte Sprint-11-Stand bestand im
+separaten Gegenlauf. Kein Test am Produktivsystem.
+
 ## Sprint 11 – Observer und A/B-Vergleich
 
 Stand 17.12.2026. Suche nach Name und ID, Kontakt- und Profilfilter,

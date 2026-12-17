@@ -131,16 +131,30 @@ function scopeLabel(decoded) {
 }
 const liveFilter = document.getElementById('live-repeater');
 const liveObserver = document.getElementById('live-observer');
+const liveSearch = document.getElementById('live-search');
+const liveType = document.getElementById('live-type');
+const liveRoute = document.getElementById('live-route');
+const liveTypes = new Set(), liveRoutes = new Set();
 const liveObservers = new Map();
+
+function addLiveOption(select, known, value) {
+  if (!value || known.has(value)) return;
+  known.add(value);
+  const option = new Option(value, value);
+  const next = Array.from(select.options).find(item => item.value && item.value.localeCompare(value) > 0);
+  select.insertBefore(option, next || null);
+}
 function liveObserverId(packet) {
   const id = packet.origin_id;
   // TRACE and other receptions can serialize the same public key differently.
   return id && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : id;
 }
-function updateLiveObservers(source) {
+function updateLiveOptions(source) {
   let changed = false;
   for (const group of source) {
     for (const packet of group.receptions) {
+      addLiveOption(liveType, liveTypes, packet.decoded.payload_name);
+      addLiveOption(liveRoute, liveRoutes, packet.decoded.route_name);
       const id = liveObserverId(packet);
       if (!id) continue;
       const label = observerLabel({origin_id: id, origin: packet.origin}, true);
@@ -176,11 +190,22 @@ function matchesRepeater(packet, query) {
   return Boolean(a && !d.advert_status && a.node_type === 2 && a.signature_status === 'Gültig'
     && [a.public_key, a.name || ''].some(value => value.toLowerCase().includes(query)));
 }
-function filteredLiveGroups(source, query, observerId = '') {
+function liveTextMatches(packet, search) {
+  const d = packet.decoded;
+  return [packet.observer_hash, packet.origin, packet.origin_id, packet.last_hop,
+    d.group_text, d.group_channel, d.payload_summary, d.advert?.name, d.advert?.public_key,
+    scopeLabel(d), ...(d.hop_labels || []), ...d.hops]
+    .some(field => typeof field === 'string' && field.toLowerCase().includes(search));
+}
+
+function filteredLiveGroups(source, query, observerId = '', search = '', type = '', route = '') {
   return source.flatMap(group => {
-    if (!query && !observerId) return [group];
+    if (!query && !observerId && !search && !type && !route) return [group];
     const receptions = group.receptions.filter(packet =>
-      (!observerId || liveObserverId(packet) === observerId) && (!query || matchesRepeater(packet, query)));
+      (!type || packet.decoded.payload_name === type) &&
+      (!route || packet.decoded.route_name === route) &&
+      (!observerId || liveObserverId(packet) === observerId) &&
+      (!query || matchesRepeater(packet, query)) && (!search || liveTextMatches(packet, search)));
     if (!receptions.length) return [];
     return [{...group, receptions, latest: receptions[receptions.length - 1]}];
   }).sort((a, b) => b.latest.number - a.latest.number);
@@ -318,15 +343,35 @@ function renderLiveGroup(group, filtered) {
   fragment.append(row);
   if (open) {
     const detail = text('tr', '', 'detail'), cell = text('td', ''); cell.colSpan = 10;
-    cell.append(text('div', `${group.count} Empfänge in dieser Gruppe · ${group.receptions.length} ${filtered ? 'passende gespeichert' : 'gespeichert'} · zuerst lokal: ${group.first_seen}`, 'muted'));
+    const stations = new Set(receptions.map(liveObserverId).filter(Boolean));
+    const summary = text('div', '', 'live-group-info');
+    summary.append(text('strong', p.observer_hash || 'Ohne Hash'),
+      text('span', `${group.count} gesamt · ${receptions.length} ${filtered ? 'passende ' : ''}gespeichert`),
+      text('span', `${stations.size} ${stations.size === 1 ? 'bekannter' : 'bekannte'} Observer`),
+      text('span', `Bester SNR: ${measurement(receptions[0].snr, 'dB')}`),
+      text('span', `Zuerst lokal: ${group.first_seen}`, 'muted'));
+    cell.append(summary);
     for (const reception of receptions) {
-      const decoded = reception.decoded, block = text('section', '', 'reception');
+      const decoded = reception.decoded, section = text('section', '', 'reception');
+      const block = text('div', '', 'live-evidence');
+      const bytes = text('div', '', 'live-bytes');
+      section.append(block, bytes);
       const receptionSummary = text('div', `#${reception.number} · ${reception.time} · ${decoded.route_name} · ${measurement(reception.rssi, 'dBm')} · `);
       receptionSummary.append(snrMeasurement(reception.snr));
       block.append(receptionSummary);
-      const observer = text('div', `Observer: ${observerLabel(reception, true)}`, 'live-observer');
+      const observer = text('div', `Observer: ${observerLabel(reception)}`, 'live-observer');
       observer.title = observerLabel(reception);
       block.append(observer);
+      if (liveObserverId(reception) && !liveObserver.value) {
+        const isolate = text('button', 'Nur diesen Observer', 'ui-control');
+        isolate.type = 'button';
+        isolate.onclick = () => {
+          liveObserver.value = liveObserverId(reception);
+          render(true);
+          liveObserver.focus({preventScroll: true});
+        };
+        block.append(isolate);
+      }
       const path = receptionPath(reception);
       block.append(path);
       if ([2, 3].includes(decoded.route_type) && decoded.payload_type !== 9) block.append(text('div', path.title, 'muted'));
@@ -340,9 +385,9 @@ function renderLiveGroup(group, filtered) {
       }
       if (decoded.advert_status) block.append(text('div', decoded.advert_status, 'muted'));
       const pathSize = decoded.payload_type === 9 ? 'SNR-Pfad: 1 Byte je Messwert' : `Hashgröße: ${decoded.hash_size} Byte`;
-      block.append(text('div', `Transport-Code: ${decoded.transport_code || '—'} · ${pathSize} · Länge: ${measurement(reception.length, 'B')}`));
-      block.append(text('pre', `Raw: ${reception.raw_hex ?? 'ausgeblendet'}\nPayload: ${decoded.payload_hex ?? 'ausgeblendet'}\nHeader: 0x${decoded.header.toString(16).padStart(2, '0')} · Payload-Typ: ${decoded.payload_type} · Version: ${decoded.payload_ver} · Path-Length: 0x${decoded.path_len_raw.toString(16).padStart(2, '0')}\nHop-Hashes: ${decoded.hops.join(' → ') || '—'}\nLokal empfangen: ${reception.received_at}`));
-      cell.append(block);
+      bytes.append(text('div', `Transport-Code: ${decoded.transport_code || '—'} · ${pathSize} · Länge: ${measurement(reception.length, 'B')}`));
+      bytes.append(text('pre', `Raw: ${reception.raw_hex ?? 'ausgeblendet'}\nPayload: ${decoded.payload_hex ?? 'ausgeblendet'}\nHeader: 0x${decoded.header.toString(16).padStart(2, '0')} · Payload-Typ: ${decoded.payload_type} · Version: ${decoded.payload_ver} · Path-Length: 0x${decoded.path_len_raw.toString(16).padStart(2, '0')}\nHop-Hashes: ${decoded.hops.join(' → ') || '—'}\nLokal empfangen: ${reception.received_at}`));
+      cell.append(section);
     }
     detail.append(cell); fragment.append(detail);
   }
@@ -356,15 +401,16 @@ function renderLiveTable(changedIds) {
   }
   if (liveTableDirty) { changedIds = null; liveTableDirty = false; }
   const query = liveFilter.value.trim().toLowerCase();
-  updateLiveObservers(changedIds === null ? displayedGroups
+  updateLiveOptions(changedIds === null ? displayedGroups
     : displayedGroups.filter(group => changedIds.has(group.id)));
   const observerId = liveObserver.value;
-  const filtered = Boolean(query || observerId);
+  const search = liveSearch.value.trim().toLowerCase();
+  const filtered = Boolean(query || observerId || search || liveType.value || liveRoute.value);
   if (changedIds === null || changedIds.size) {
     const panel = document.getElementById('panel-live');
     const scroller = body.closest('.live-table-scroll');
     const top = panel.scrollTop, left = scroller.scrollLeft;
-    const sorted = filteredLiveGroups(displayedGroups, query, observerId);
+    const sorted = filteredLiveGroups(displayedGroups, query, observerId, search, liveType.value, liveRoute.value);
     if (changedIds === null) {
       const fragment = document.createDocumentFragment();
       liveRows.clear();
@@ -424,11 +470,11 @@ function render(force = false, changedIds = null) {
   }
   if (counts.textContent !== summary) counts.textContent = summary;
 }
-liveFilter.addEventListener('input', () => render(true));
-liveObserver.addEventListener('change', () => render(true));
+for (const input of [liveFilter, liveSearch]) input.addEventListener('input', () => render(true));
+for (const select of [liveObserver, liveType, liveRoute]) select.addEventListener('change', () => render(true));
 document.getElementById('live-filter-reset').onclick = () => {
   liveFilter.value = '';
-  liveObserver.value = '';
+  liveObserver.value = liveSearch.value = liveType.value = liveRoute.value = '';
   render(true);
   liveFilter.focus();
 };

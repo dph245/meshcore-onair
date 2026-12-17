@@ -15,5 +15,5 @@ appendDetails(container, {
 if (nodes.length !== 3 || nodes[1].textContent !== 'Chiffretext: <script>untrusted</script>'
     || nodes[2].className !== 'muted') throw Error('Details must render as text with status');
 if (!source.includes('appendPayloadDetails(block, decoded)')
-    || !source.includes('appendPayloadDetails(entry, d)')) throw Error('Live and archive must show details');
+    || !source.includes('appendPayloadDetails(archiveDetail, d)')) throw Error('Live and archive must show details');
 console.log('Payload UI: details, status, old packets and safe text passed');
