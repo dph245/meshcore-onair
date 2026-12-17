@@ -21,7 +21,7 @@ import uvicorn
 from onair_archive import Archive
 from onair_mqtt import build_packet
 from onair_observer_radio import RadioReport, radio_profile_at, record_radio
-from onair_trace_history import backfill_batch, links, measurement, record, status
+from onair_trace_history import backfill_batch, links, measurement, record, status, repeater_links
 from onair_trace_positions import QUIET_SECONDS, TracePositionCache
 from onair_trace_quality import DAY, asymmetry_category, percentiles, reserve_category
 from onair_web import app
@@ -145,6 +145,12 @@ class TraceHistoryTests(unittest.TestCase):
         before_window = self.read(0, 4)
         self.assertEqual(before_window['links'], [])
         compact = self.read(compact=True)
+        for key in (A, B):
+            scoped = repeater_links(self.db, key, BASE, BASE + 31)
+            self.assertEqual([link['snr'] for link in scoped['items']], [compact['links'][0]['snr']])
+        collision = A[:16] + 'ff' * 24
+        self.assertNotEqual(collision, A)
+        self.assertEqual(repeater_links(self.db, collision, BASE, BASE + 31)['items'], [])
         self.assertNotIn('analysis_rules', compact)
         link, = compact['links']
         self.assertNotIn('analysis', link)

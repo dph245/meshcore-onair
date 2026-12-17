@@ -26,3 +26,23 @@ Live, Karte, Mesh und Mehr. Weitere Desktop-Analysen werden bei konkretem Bedarf
 für Smartphones konzipiert.
 
 Der jeweilige Umsetzungs- und Teststand steht in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+## Sprints 9 bis 16
+
+Sprint 10 beginnt parallel zu den mobilen Praxistests aus Sprint 9.
+Stand 17.12.2026 sind die Sprints 11 bis 16 geplant.
+
+| Sprint | Ziel | Umfang |
+| --- | --- | --- |
+| 9 | Qualitätssicherung | PWA über öffentliches HTTPS auf Smartphones installieren, Bedienung, Akku und Datenverbrauch bei Live und Mesh Live messen, Fehler beheben |
+| 10 | Desktop-Repeater | Übersicht, Suche, Filter und zusammenhängende Detailansicht mit Empfangsbelegen und Verweisen auf vorhandene Analysen |
+| 11 | Desktop-Observer | Radioprofile, Empfangsqualität, Verfügbarkeit und Vergleich |
+| 12 | Desktop Live View | Paketdarstellung, Filter und Detailansichten überarbeiten |
+| 13 | Kartenintegration | Einheitliche Darstellung, Auswahl und Verknüpfungen zwischen Ansichten |
+| 14 | Netzwerk-Dashboard | Netzzustand, Aktivität, Kennzahlen und zeitliche Entwicklung |
+| 15 | Mobile Erweiterungen | Repeater, Observer und kompakter Netzwerkstatus unter `/mobile` |
+| 16 | Personalisierung | Favoriten, gespeicherte Filter und individuelle Startansicht |
+
+Für Desktop gilt das [Designsystem](DESIGN_SYSTEM.md). Archiv, Repeater,
+Observer und Karten sollen sich direkt verlinken lassen. Bestehende Analysen
+weiterverwenden und die Abfragekosten bei wachsendem Archiv prüfen.

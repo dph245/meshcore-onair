@@ -371,12 +371,17 @@ def _snr_summary(readings):
     return dict(count=count, last=last / 4, last_at=stamp, min=minimum, median=median, max=maximum)
 
 
-def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, position_cache=None):
+def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, position_cache=None, repeater=None):
     """Aggregate the normalized projection and page a single link on demand."""
     policy = registered_policy(db)
     identities = Identities(db, policy=policy, public_routes=True)
     blocked = _blocked_measurements(db, start, end, policy)
     where, args = _sample_query(start, end, pair, blocked)
+    if repeater:
+        # Narrow the projection first. Only resolved full keys can match below.
+        prefixes = [bytes.fromhex(repeater[:2 * width]) for width in (1, 2, 4, 8)]
+        where += ' AND (source IN (?,?,?,?) OR target IN (?,?,?,?))'
+        args.extend(prefixes * 2)
     tokens = {token for row in db.execute(f'''SELECT DISTINCT source,target FROM trace_sample
         WHERE {where}''', args) for token in row}
     locations = load_locations(db, (identities.resolve(token) for token in tokens), position_cache)
@@ -404,6 +409,8 @@ def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, posit
             continue
         a, b = endpoints
         ka, kb = a['public_key'], b['public_key']
+        if repeater and repeater not in (ka, kb):
+            continue
         forward = ka < kb
         key = (ka, kb) if forward else (kb, ka)
         if pair and key != pair:
@@ -482,6 +489,15 @@ def links(db, start, end, sf='all', pair=None, offset=0, compact=False, *, posit
     if not compact:
         result['analysis_rules'] = RULES
     return result
+
+
+def repeater_links(db, key, start, end, *, position_cache=None):
+    data = links(db, start, end, compact=True, position_cache=position_cache, repeater=key)
+    # Links follow the newest visible sample. Keep the detail payload bounded.
+    items = [dict(endpoints=link['endpoints'], snr=link['snr'], prefix_bytes=link['prefix_bytes'])
+             for link in data['links'][:50]]
+    return dict(items=items, more=len(data['links']) > 50, complete=data['backfill']['done'],
+                start=start, end=end)
 
 
 def measurement(db, ident, *, position_cache=None):

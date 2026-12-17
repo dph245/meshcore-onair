@@ -54,6 +54,25 @@ class RFViewTests(unittest.TestCase):
         with patch('fastapi.routing.run_in_threadpool', direct):
             return asyncio.run(run())
 
+    def test_public_repeater_mentions(self):
+        path = '/api/repeaters/'
+        self.add()
+        latest = self.add(observer=WEST, truncated=True, age=None, snr=None)
+        url = path + NODE.upper() + '/rf-neighbors'
+        code, data = self.get(url)
+        self.assertEqual(code, 200)
+        west, east = data['items']
+        self.assertEqual((west['message_id'], west['name'], west['snr']), (latest, 'Manual Observer', None))
+        self.assertTrue(west['truncated'] and west['retain'])
+        self.assertEqual(east['snr'], 0)
+        for suffix in ('/rf-neighbors', '/trace'):
+            self.assertEqual(self.get(path + NODE[:6] + suffix)[0], 422)
+        self.assertEqual(self.get(path + NODE + '/trace')[1]['items'], [])
+        for key, count in [(WEST, 1), (NODE, 0)]:
+            with self.archive.connect() as db, db:
+                db.execute('INSERT INTO repeater_admin(public_key, ignored) VALUES (?,1)', (key,))
+            self.assertEqual(len(self.get(url)[1]['items']), count)
+
     def test_endpoints_latest_source_time_names_unknown_values_and_observers(self):
         latest = self.add()
         self.add(timestamp='2026-11-04T12:00:00Z', received='2026-11-06T12:00:00+00:00')

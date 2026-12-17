@@ -45,6 +45,16 @@ def install_repeater_api(page):
                 request.fulfill(status=503)
             else:
                 request.fulfill(json=dict(items=state['items']))
+        elif url.path == f'/api/repeaters/{FIRST_ID}/rf-neighbors':
+            state['requests'].append(('rf',))
+            request.fulfill(json=dict(items=[dict(observer_key=KEYS[0], name='Harz-West', message_id=3,
+                snr=0, heard_at=None, reported_at=NOW-3600, received_at=NOW, retain=True, truncated=True)]))
+        elif url.path == f'/api/repeaters/{FIRST_ID}/trace':
+            state['requests'].append(('trace',))
+            request.fulfill(json=dict(end=NOW, complete=True, items=[dict(
+                endpoints=[dict(public_key='01'*32, name='Süd'), dict(public_key=FIRST_ID)],
+                prefix_bytes=[4, 4], snr=dict(forward=dict(last=-3, last_at=NOW, median=-2, count=2),
+                                             reverse=None))]))
         elif url.path == '/api/repeater-history':
             query = parse_qs(url.query)
             identity, hours = query['identity'][0], query['hours'][0]
@@ -146,7 +156,7 @@ def run(browser, width, height, theme, screenshots):
     assert panel.evaluate("el => el.scrollWidth === el.clientWidth")
     assert page.locator('body').evaluate("el => getComputedStyle(el).display") == ('grid' if height <= 650 else 'flex')
     assert page.locator('.repeater-selection-controls').evaluate(
-        'el => el.getBoundingClientRect().bottom <= el.nextElementSibling.getBoundingClientRect().top')
+        'el => el.getBoundingClientRect().bottom <= document.getElementById("repeaters-results").getBoundingClientRect().top')
     height_visible = chart.evaluate("""el => {
         const panel = el.closest('#panel-repeaters').getBoundingClientRect();
         const chart = el.getBoundingClientRect();
@@ -157,6 +167,44 @@ def run(browser, width, height, theme, screenshots):
         page.mouse.move(0, 0)
         page.screenshot(path=screenshots / f'repeater-{width}x{height}-{theme}.png', animations='disabled')
 
+    assert ('rf',) not in state['requests'] and ('trace',) not in state['requests']
+    expect(rows.nth(1).locator('.repeater-evidence')).to_have_count(0)
+    rf, trace = rows.first.locator('.repeater-evidence').all()
+    rf.locator('summary').click()
+    expect(rf).to_contain_text('Zuletzt gehört: unbekannt · SNR 0 dB')
+    expect(rf).to_contain_text('Retained')
+    expect(rf).to_contain_text('Bericht unvollständig')
+    assert ('trace',) not in state['requests']
+    trace.locator('summary').click()
+    expect(trace).to_contain_text('Zum Gegenüber: Keine Messung')
+    expect(trace).to_contain_text('Zum ausgewählten Repeater: SNR zuletzt -3 dB')
+    page.evaluate('renderRepeaterResults()')
+    assert state['requests'].count(('trace',)) == state['requests'].count(('rf',)) == 1
+    if screenshots and height == 1080:
+        rows.first.screenshot(path=screenshots / f'evidence-{theme}.png')
+    trace.locator('summary').click()
+    rf.locator('summary').click()
+    query = page.locator('#repeater-query')
+    scope = page.locator('#repeater-scope')
+    visible = panel.locator('.repeater-entry:visible')
+    query.fill('NORDSTADT')
+    expect(visible).to_have_count(2)
+    scope.select_option('multi')
+    expect(visible).to_have_count(1)
+    expect(visible).to_contain_text('2 bekannte Observer')
+    expect(visible.get_by_text('Auf Karte anzeigen')).to_be_visible()
+    scope.select_option('hop')
+    expect(visible).to_have_count(1)
+    expect(visible).to_contain_text(LONG_NAME)
+    query.fill('AAaa')
+    expect(visible).to_have_count(0)
+    expect(page.locator('#repeaters-selection-empty')).to_contain_text('Keine Treffer')
+    scope.select_option('key')
+    expect(visible).to_have_count(1)
+    page.evaluate('renderRepeaterResults()')
+    expect(visible).to_have_count(1)
+    page.locator('#repeater-reset').click()
+    expect(visible).to_have_count(len(ITEMS))
     check_selection(page)
     period = rows.first.locator('.repeater-period')
     assert period.locator('option').evaluate_all('(options) => options.map(opt => opt.value)') == [
@@ -192,6 +240,8 @@ def run(browser, width, height, theme, screenshots):
     expect(rows.nth(2).locator('.repeater-history > p').first).to_contain_text('Keine RSSI-Messwerte')
     if (width, height, theme) == (1366, 768, 'light'):
         check_refresh(page, state)
+        rows.nth(2).get_by_text('Präfix untersuchen').click()
+        expect(page.locator('#prefix-search')).to_have_value('cc')
     assert not errors, errors
     page.close()
     print(f'Repeater {width} × {height}, {theme}: passed', flush=True)

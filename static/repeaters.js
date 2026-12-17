@@ -14,13 +14,38 @@ const repeaterHistoryObserver = typeof IntersectionObserver === 'undefined' ? nu
     }
   }, {rootMargin: '160px 0px'});
 
+function repeaterObserverCount(item) {
+  return new Set((item.observers || []).map(o => o.origin_id?.toUpperCase()).filter(Boolean)).size;
+}
+
+function repeaterMatches(item, query, scope) {
+  if (scope === 'multi' && repeaterObserverCount(item) < 2) return false;
+  if (scope === 'key' && item.id.length !== 64) return false;
+  if (scope === 'hop' && item.id.length === 64) return false;
+  return !query || [item.name, item.id, ...(item.tokens || []),
+    ...(item.observers || []).flatMap(o => [o.origin, o.origin_id])]
+    .some(value => value?.toLowerCase().includes(query));
+}
+
+function resetRepeaterFilters() {
+  document.getElementById('repeater-query').value = '';
+  document.getElementById('repeater-scope').value = '';
+  selectedRepeaters = null;
+}
+
 function updateRepeaterSelection() {
   const archived = archivedRepeaterPicker.value;
-  let visible = 0;
+  const query = (document.getElementById('repeater-query').value || '').trim().toLowerCase();
+  const scope = document.getElementById('repeater-scope').value;
+  let visible = 0, matches = 0;
   for (const [id, view] of repeaterViews) {
-    view.element.hidden = archived ? id !== archived : selectedRepeaters !== null && !selectedRepeaters.has(id);
+    const match = !view.isArchived && repeaterMatches(view.item, query, scope);
+    if (match) matches++;
+    const choice = repeaterChoices.get(id);
+    if (choice) choice.hidden = !match;
+    view.element.hidden = archived ? id !== archived : !match || (selectedRepeaters !== null && !selectedRepeaters.has(id));
     if (!view.element.hidden) {
-      visible += 1;
+      visible++;
       loadRepeaterHistory(view);
     }
   }
@@ -28,14 +53,21 @@ function updateRepeaterSelection() {
     button.setAttribute('aria-pressed', !archived && (id === 'all'
       ? selectedRepeaters === null : selectedRepeaters === null || selectedRepeaters.has(id)));
   }
-  document.getElementById('repeaters-selection-empty').hidden = !repeaterViews.size || visible > 0;
+  const empty = document.getElementById('repeaters-selection-empty');
+  empty.hidden = !repeaterViews.size || visible > 0;
+  empty.textContent = matches ? 'Keine Repeater ausgewählt. Wähle einen Treffer oder „Alle“.'
+    : 'Keine Treffer. Suche oder Empfangsfilter ändern.';
+  const total = document.getElementById('repeater-total');
+  const summary = archived ? 'Archivansicht' : `Angezeigt: ${visible} von ${matches} Treffern`;
+  if (total.textContent !== summary) total.textContent = summary;
 }
 
 function renderRepeaterChoices(items) {
   const choices = document.getElementById('repeaters-selection');
   const entries = [{id: 'all', name: 'Alle'}, ...items];
+  const ids = new Set(entries.map(item => item.id));
   for (const [id, button] of repeaterChoices) {
-    if (!entries.some(item => item.id === id)) {
+    if (!ids.has(id)) {
       button.remove();
       repeaterChoices.delete(id);
     }
@@ -91,7 +123,17 @@ function repeaterView(item, isArchived) {
     observerFilter.append(new Option('Alle Observer', ''));
     observerFilter.disabled = true;
     filterLabel.append(observerFilter);
-    controls.append(label, filterLabel);
+    const fullKey = item.id.length === 64;
+    const action = text('button', fullKey ? 'Auf Karte anzeigen' : 'Präfix untersuchen', 'ui-control');
+    action.type = 'button';
+    action.addEventListener('click', () => {
+      if (fullKey) openMapRepeater(view.item.id, view.item.name);
+      else {
+        window.PrefixExplorer.setPrefix(view.item.id);
+        selectTab(document.getElementById('tab-prefix-explorer'));
+      }
+    });
+    controls.append(label, filterLabel, action);
     const message = text('p', '', 'muted');
     message.setAttribute('role', 'status');
     const plot = text('div', '', 'noise-scroll');
@@ -99,7 +141,13 @@ function repeaterView(item, isArchived) {
     history.append(controls, message, plot, tooltip);
     element.append(overview, history);
     view = {element, overview, history, select, observerFilter, message, plot, tooltip, item, cache: new Map(),
-      nearViewport: !repeaterHistoryObserver};
+      nearViewport: !repeaterHistoryObserver, cancelEvidence: []};
+    if (fullKey) {
+      history.append(repeaterEvidence(view, 'rf-neighbors', 'RF-Nachbarn · Berichte', renderRepeaterRF),
+        repeaterEvidence(view, 'trace', 'TRACE · letzte 7 Tage', renderRepeaterTrace));
+    } else {
+      history.append(text('div', 'RF-Nachbarn und TRACE benötigen einen vollständigen Public Key.', 'muted'));
+    }
     history.insertBefore(repeaterRangeForm(view), message);
     observerFilter.addEventListener('change', () => {
       if (view.displayed && !view.loading) showRepeaterHistory(view, view.displayed);
@@ -376,4 +424,91 @@ function renderRepeaterSignal(sample) {
   signal.append(text('div', `Min ${measurement(sample.min_rssi, 'dBm')} · Max ${measurement(sample.max_rssi, 'dBm')}`, 'muted'));
   signal.append(text('div', `Zuletzt: ${new Date(sample.last_seen * 1000).toLocaleString('de-DE')}`, 'muted'));
   return signal;
+}
+
+// Independent snapshots: refreshing the RSSI graph must never reload these queries.
+function repeaterEvidence(view, kind, title, render) {
+  const section = text('details', '', 'repeater-evidence');
+  const summary = text('summary', title);
+  const status = text('div', '', 'muted');
+  status.setAttribute('role', 'status');
+  const body = text('div', '');
+  section.append(summary, status, body);
+  let request;
+  function cancel() {
+    request?.abort();
+    request = null;
+  }
+  view.cancelEvidence.push(cancel);
+  section.addEventListener('toggle', async () => {
+    cancel();
+    if (!section.open) return;
+    const controller = request = new AbortController();
+    body.replaceChildren();
+    status.textContent = 'Wird geladen …';
+    try {
+      const response = await fetch(`/api/repeaters/${view.item.id}/${kind}`,
+        {signal: controller.signal, cache: 'no-store'});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (request !== controller) return;
+      status.textContent = render(body, data, view.item.id.toLowerCase());
+    } catch (error) {
+      if (request !== controller) return;
+      status.textContent = `Laden fehlgeschlagen (${error.message}). Zum Wiederholen erneut öffnen.`;
+    }
+  });
+  return section;
+}
+
+function repeaterStamp(value) {
+  if (value == null) return 'unbekannt';
+  const date = new Date(typeof value === 'number' ? value * 1000 : value);
+  return Number.isNaN(date.getTime()) ? 'unbekannt' : repeaterTimeFormat.format(date);
+}
+
+function evidenceRow(body, name, key) {
+  const row = text('div', '', 'repeater-evidence-row');
+  row.append(text('strong', name || 'Name unbekannt'), text('div', key, 'muted'));
+  body.append(row);
+  return row;
+}
+
+function renderRepeaterRF(body, data) {
+  for (const entry of data.items) {
+    const row = evidenceRow(body, entry.name, entry.observer_key);
+    row.append(text('div', `Zuletzt gehört: ${repeaterStamp(entry.heard_at)} · SNR ${measurement(entry.snr, 'dB')}`));
+    const notes = [`Bericht #${entry.message_id}`, `Erhebung: ${repeaterStamp(entry.reported_at)}`,
+      `MQTT-Empfang: ${repeaterStamp(entry.received_at)}`];
+    if (entry.retain) notes.push('Retained · keine neue Erhebung');
+    if (entry.truncated) notes.push('Bericht unvollständig');
+    row.append(text('div', notes.join(' · '), 'muted'));
+  }
+  if (!data.items.length) return 'Kein sichtbarer RF-Bericht nennt diesen Repeater.';
+  return 'Diese Observer melden den Repeater als Nachbarn. Neueste Archiveinträge zuerst.' +
+    (data.more ? ' Auf 20 Einträge begrenzt.' : '');
+}
+
+function renderRepeaterTrace(body, data, key) {
+  repeaterMapVisibility.addKeys(data.items.flatMap(link => link.endpoints.map(node => node.public_key)));
+  for (const link of data.items) {
+    if (link.endpoints.some((node, i) =>
+      repeaterMapVisibility.hidden(node.public_key, 2, link.prefix_bytes[i]))) continue;
+    const index = link.endpoints.findIndex(node => node.public_key === key);
+    if (index < 0) continue;
+    const peer = link.endpoints[1 - index];
+    const row = evidenceRow(body, peer.name, peer.public_key);
+    const {forward, reverse} = link.snr;
+    for (const [label, stats] of [['Zum Gegenüber', index ? reverse : forward],
+      ['Zum ausgewählten Repeater', index ? forward : reverse]]) {
+      const value = stats ? `SNR zuletzt ${stats.last} dB · ${repeaterStamp(stats.last_at)} · Median ${stats.median} dB · n = ${stats.count}`
+        : 'Keine Messung';
+      row.append(text('div', `${label}: ${value}`));
+    }
+  }
+  const notes = [body.childElementCount ? 'Kartierbare Strecken · SNR am empfangenden Hop · alle SF'
+    : 'Keine kartierbare TRACE-Strecke', `bis ${repeaterStamp(data.end)}`];
+  if (!data.complete) notes.push('Archivaufbau läuft');
+  if (data.more) notes.push('Auswahl auf 50 jüngste Strecken begrenzt');
+  return notes.join(' · ');
 }

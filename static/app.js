@@ -558,7 +558,24 @@ setInterval(() => {
 let repeatersLoading = false;
 let repeaterOverview = null;
 const archivedRepeaterPicker = document.getElementById('repeaters-archived');
-archivedRepeaterPicker.addEventListener('change', renderRepeaterResults);
+archivedRepeaterPicker.addEventListener('change', () => {
+  resetRepeaterFilters();
+  renderRepeaterResults();
+});
+
+function filterRepeaterOverview() {
+  selectedRepeaters = null;
+  if (archivedRepeaterPicker.value) {
+    archivedRepeaterPicker.value = '';
+    renderRepeaterResults();
+  } else updateRepeaterSelection();
+}
+document.getElementById('repeater-query').addEventListener('input', filterRepeaterOverview);
+document.getElementById('repeater-scope').addEventListener('change', filterRepeaterOverview);
+document.getElementById('repeater-reset').addEventListener('click', () => {
+  resetRepeaterFilters();
+  filterRepeaterOverview();
+});
 
 function renderRepeaterResults() {
   const {items, archived = []} = repeaterOverview;
@@ -584,6 +601,7 @@ function renderRepeaterResults() {
     repeaterHistoryObserver?.unobserve(view.history);
     view.loading?.controller.abort();
     view.element.remove();
+    view.cancelEvidence.forEach(cancel => cancel());
     repeaterViews.delete(id);
   }
   entries.forEach((item, index) => {
@@ -594,6 +612,8 @@ function renderRepeaterResults() {
     if (view.overviewState === overviewState) return;
     view.overviewState = overviewState;
     const identity = text('div', '', 'repeater-identity');
+    const fullKey = item.id.length === 64;
+    identity.append(text('div', fullKey ? 'Public Key' : 'Hop-Kennung', 'repeater-kind'));
     identity.append(text('strong', item.name));
     identity.append(text('div', item.id, 'muted'));
     identity.title = `Empfangene Kennungen: ${item.tokens.join(', ')}`;
@@ -602,6 +622,8 @@ function renderRepeaterResults() {
     if (isArchived) details.append(text('div', 'Archiv · seit mindestens 8 Stunden ohne Empfang', 'muted'));
     details.append(text('div', `${item.count.toLocaleString('de-DE')} Empfänge gesamt`));
     details.append(text('div', `Zuletzt: ${new Date(item.last_seen * 1000).toLocaleString('de-DE')}`, 'muted'));
+    if (!isArchived) details.prepend(text('div', `${repeaterObserverCount(item)} bekannte Observer · 8 h`));
+    details.append(text('div', `Empfangene Kennungen: ${item.tokens.join(', ')}`, 'muted'));
     view.overview.replaceChildren(identity, ...signals, details);
   });
   renderRepeaterChoices(items);

@@ -120,3 +120,26 @@ def _has_private_entries(db, message_id, policy):
     return policy.has_ignored and db.execute('''SELECT 1 FROM rf_neighbor_entries e
         JOIN repeater_admin a ON e.pubkey=a.public_key AND a.ignored=1
         WHERE e.message_id=? LIMIT 1''', (message_id,)).fetchone() is not None
+
+
+def mentions(path, key):
+    """Newest archived entries naming this exact repeater, in ingestion order."""
+    key = key.lower()
+    with snapshot(path) as db:
+        policy = registered_policy(db)
+        if policy.is_ignored(key):
+            return dict(items=[], more=False)
+        db.create_function('onair_ignored', 1, policy.is_ignored, deterministic=True)
+        rows = db.execute('''SELECT e.message_id,e.snr,e.heard_at,r.observer_key,
+                r.origin,r.reported_at,r.truncated,m.received_at,m.retain
+            FROM rf_neighbor_entries e
+            JOIN rf_neighbor_reports r ON r.message_id=e.message_id
+            JOIN rf_neighbor_messages m ON m.id=e.message_id
+            WHERE e.pubkey=? AND NOT onair_ignored(r.observer_key)
+            ORDER BY e.message_id DESC LIMIT 21''', (key,)).fetchall()
+        items = [dict(row) for row in rows[:20]]
+        names = _names(db, [r['observer_key'] for r in items])
+        for item in items:
+            origin = item.pop('origin')
+            item['name'] = names.get(item['observer_key']) or origin or None
+        return dict(items=items, more=len(rows) > 20)

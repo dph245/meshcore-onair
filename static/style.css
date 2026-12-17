@@ -1294,3 +1294,36 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #archive-search label:has([name=origin_id]) { grid-column:1/-1; }
   .archive-chart button { min-height:0; min-width:0; }
 }
+
+/* Desktop repeater overview */
+#panel-repeaters .repeater-tools {
+  display:flex; flex-wrap:wrap; align-items:end; gap:8px 14px;
+  margin-top:8px; padding:8px 10px; background:var(--ui-surface);
+  border:1px solid var(--ui-rule); border-radius:var(--ui-radius);
+}
+#panel-repeaters .repeater-tools label { display:grid; gap:3px; min-width:0; color:var(--ui-muted); font-size:12px }
+#panel-repeaters .repeater-tools label:first-child { flex:1 1 270px; max-width:440px }
+#panel-repeaters .repeater-tools .ui-control { min-width:0; max-width:100% }
+.repeater-tools output { align-self:center; font-variant-numeric:tabular-nums; color:var(--ui-accent) }
+.repeater-tools details { margin-left:auto; align-self:center; min-width:0 }
+.repeater-tools details[open] { flex-basis:100% }
+.repeater-tools summary { cursor:pointer; color:var(--ui-path) }
+#repeaters-selection button[hidden] { display:none }
+.repeater-kind { color:var(--ui-muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase }
+.repeater-details { overflow-wrap:anywhere }
+.repeater-history-controls > button { margin-inline-start:auto }
+#panel-repeaters .repeater-observer { overflow-wrap:anywhere }
+@media (min-width:1000px) and (max-height:650px) {
+  #panel-repeaters .repeater-tools { padding:3px 6px; margin-top:3px }
+  #panel-repeaters .repeater-tools label { display:flex; align-items:center; gap:6px }
+  #repeater-query { flex:1 }
+}
+.repeater-evidence { margin-top:8px; border-top:1px solid var(--ui-rule); overflow-wrap:anywhere }
+.repeater-evidence summary { padding:8px 0; cursor:pointer; font-weight:620; color:var(--ui-accent) }
+.repeater-evidence[open] { padding-bottom:6px }
+.repeater-evidence > div:last-child { max-height:340px; overflow:auto }
+.repeater-evidence-row {
+  margin-top:6px; padding:8px 10px; background:var(--ui-press);
+  border-radius:var(--ui-radius); font-variant-numeric:tabular-nums;
+}
+.repeater-evidence-row .muted { font-family:var(--ui-mono) }

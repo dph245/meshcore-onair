@@ -856,6 +856,35 @@ sichtbaren Bereich geladen. Die letzten zwei geladenen Zeiträume pro Repeater
 lassen sich wiederverwenden, bis sich die Empfangsstatistik ändert oder die
 älteste dargestellte Messung aus dem Zeitfenster fällt.
 
+Die Suche in der 8-Stunden-Übersicht berücksichtigt Namen, Kennungen,
+empfangene Hop-Hashes sowie Observer-Namen und -IDs. Der Empfangsfilter
+unterscheidet Public Keys und kurze Hop-Kennungen. „Mehrere Observer“
+verlangt mindestens zwei verschiedene bekannte Observer-IDs. „Alle“ zeigt
+alle aktuellen Treffer. Eine neue Suche oder Filteränderung hebt die
+Mehrfachauswahl auf. Archivierte Repeater bleiben separat auswählbar.
+
+„Auf Karte anzeigen“ öffnet die Kartensuche für den ganzen Schlüssel.
+„Präfix untersuchen“ übergibt eine kurze Kennung an den Prefix-Explorer.
+Ein Empfang belegt keine aktuelle Erreichbarkeit in Gegenrichtung.
+
+Bei vollständigem Public Key gibt es unter dem RSSI-Verlauf zwei aufklappbare
+Bereiche. Sie laden bei jedem Öffnen einen Archivstand unabhängig vom
+RSSI-Zeitraum. Die automatische Aktualisierung löst keine Zusatzabfragen aus.
+
+- **RF-Nachbarn** zeigt bis zu 20 zuletzt archivierte Einträge, in denen
+  Observer genau diesen Schlüssel als Nachbarn melden. Mehrere Meldungen
+  desselben Observers sind möglich. „Zuletzt gehört“, Erhebung und MQTT-Empfang
+  sind separate Zeiten. Eine Retained-Zustellung ist keine neue Erhebung.
+- **TRACE** zeigt bis zu 50 kürzlich gemessene kartierbare Strecken der
+  letzten sieben Tage. Letzter SNR, Median und Stichprobengröße gelten je
+  Richtung über alle SF am empfangenden Hop. Eine fehlende Gegenrichtung
+  belegt keinen Ausfall. Unaufgelöste Hops und fehlende Positionen können
+  die Anzeige einschränken.
+
+Die lesenden Endpunkte `/api/repeaters/{key}/rf-neighbors` und
+`/api/repeaters/{key}/trace` verlangen 64 Hex-Zeichen und verwenden
+dieselben Sichtbarkeitsregeln wie die jeweiligen Fachansichten.
+
 Repeater-Zeilen zeigen links Name, Kennung und darunter je Observer den zuletzt empfangenen RSSI
 mit Observer-Name, Empfangszeit und eigenen Min/Max-Markern sowie Empfangsstatistik.
 Observer werden anhand ihrer vollständigen ID getrennt; Empfänge ohne ID bleiben

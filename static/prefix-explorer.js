@@ -66,5 +66,11 @@ window.PrefixExplorer = (() => {
   ['days', 'reference', 'reference-search', 'radius', 'sort'].forEach(id => el(id).addEventListener('change', () => load()));
   el('reset').addEventListener('click', () => {search = ''; el('search').value = ''; load();});
   el('more').addEventListener('click', () => load(true));
-  return {select(value) {active = value; if (active) load(); else {sequence++; controller?.abort();}}};
+  return {
+    setPrefix(prefix) {
+      search = prefix.toLowerCase();
+      el('search').value = search;
+    },
+    select(value) {active = value; if (active) load(); else {sequence++; controller?.abort();}},
+  };
 })();

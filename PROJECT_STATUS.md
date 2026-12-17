@@ -2,6 +2,22 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 10 – Repeater-Übersicht und Empfangsdetails
+
+Stand 17.12.2026. Erster Ausbauschritt mit lokaler Suche, Empfangsfilter,
+Trefferzahl, Observer-Anzahl und empfangenen Kennungen. Die Detailansicht
+verbindet die RSSI-Verläufe mit Karte oder Prefix-Explorer. Bei vollständigem Schlüssel laden zwei aufklappbare Bereiche RF-Berichte
+und richtungsgetrennte TRACE-Strecken über je einen lesenden Endpunkt.
+[Bedienung und Grenzen](README.md) gelten auch für archivierte Repeater.
+Keine Änderungen an MQTT, Archivschema oder Schreibpfad.
+
+323 Python-Tests und der Deno-Test für die Repeater-UI bestanden.
+Chromium mit Testdaten für Repeater (beide Themes), Verlauf und RF-Nachbarn
+bestanden. Geprüft wurden unter anderem die Zuordnung der Gegenrichtung,
+fehlende Messungen, Retained-Berichte, Nachladen erst beim Öffnen und der
+Erhalt bei Aktualisierungen. Keine Messung am Produktivarchiv.
+Sprint 9 läuft parallel, die Gerätetests aus Sprint 8 bleiben offen.
+
 ## Sprint 8 – Mobile Installation und Bedienung
 
 Stand 17.12.2026. [OnAir Mobile](static/mobile/index.html) mit Manifest,

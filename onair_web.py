@@ -785,6 +785,17 @@ def trace_measurement(identity: int):
     return trace_response(trace_history.measurement, identity)
 
 
+@app.get('/api/repeaters/{key}/rf-neighbors')
+def repeater_rf_neighbors(key: Annotated[str, PathParam(pattern=r'^[0-9a-fA-F]{64}$')]):
+    return rf_neighbor_query(rf_neighbor_view.mentions, key)
+
+
+@app.get('/api/repeaters/{key}/trace')
+def repeater_trace(key: Annotated[str, PathParam(pattern=r'^[0-9a-fA-F]{64}$')]):
+    end = time.time()
+    return trace_response(trace_history.repeater_links, key.lower(), end - 7 * 86400, end)
+
+
 @app.get("/api/repeaters")
 def list_repeaters(include_archived: bool = False):
     return app.state.archive.repeaters(include_archived=include_archived)
