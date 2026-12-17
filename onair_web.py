@@ -540,6 +540,7 @@ def channel_index(channel: str):
     return index_response(STATIC)
 
 
+@app.get("/mobile/map", include_in_schema=False)
 @app.get("/mobile/live", include_in_schema=False)
 @app.get("/mobile/channels", include_in_schema=False)
 @app.get("/mobile/more", include_in_schema=False)

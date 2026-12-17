@@ -196,8 +196,20 @@ Unbekannte Kanäle liefern HTTP 404.
 **OnAir Mobile** öffnet unter `/mobile` oder `/mobile/channels` die Kanalliste.
 Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
-Geräteeinstellung setzen. Karte und Mesh sind für spätere Sprints
-vorgesehen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+Geräteeinstellung setzen. Mesh Live folgt in Sprint 5. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+
+**Mobile Karte** (`/mobile/map`) lädt beim Öffnen die öffentlichen Standorte.
+„Neu laden“ aktualisiert die Daten, „Alle“ zeigt alle gefilterten Positionen.
+Zahlen bündeln mehrere Nodes. Antippen öffnet die Auswahl. Die Suche findet
+Namen, Public Keys und Präfixe. Repeater ohne freigegebenen Standort bleiben
+in der Trefferliste ohne Kartenaktion. Historische Repeater sind zunächst
+ausgeblendet. Die Auswahl eines historischen Treffers aktiviert ihre Anzeige.
+Die Detailkarte lässt sich am Griff aufziehen oder per Tipp erweitern.
+
+„Standort“ fragt erst nach „Standort einmal anzeigen“ die Browserposition ab.
+Die App speichert diese Position nicht und sendet sie nicht an OnAir.
+Kartenkacheln kommen direkt von OpenStreetMap. Der Anbieter sieht dadurch
+den Kartenausschnitt. „Ausblenden“ entfernt den Standortmarker.
 
 **Mobile Live** (`/mobile/live`) zeigt die zuletzt empfangenen Paketgruppen
 zuerst. Jede Karte nennt Uhrzeit, Observer, Hops und SNR des jüngsten Empfangs.

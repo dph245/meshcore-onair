@@ -2,6 +2,22 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 4 – Mobile Netzkarte
+
+Stand 17.12.2026. [Karte](static/mobile/map.js) unter `/mobile/map` mit
+Leaflet, gruppierten Markern, Suche, Typ- und Historienfilter, ausziehbaren
+Details und optionaler einmaliger Standortanzeige. Die öffentliche Abfrage
+`/api/map-nodes` und die gemeinsame Prüfung der Repeater-Präfixe bleiben
+maßgeblich. Keine Änderung an MQTT, Archivschema, Desktop oder WebSocket.
+
+319 Python-Tests und die bisherigen drei mobilen Chromium-Skripte bestanden.
+Der [Kartentest](tests/browser_mobile_map.py) prüfte die ASGI-App mit
+temporärem SQLite-Archiv, lokalen Testkacheln, simuliertem Standort und
+WebSocket-Signalen bei 320, 393 und 430 px Breite in beiden Themes.
+Geprüft wurden auch kollidierende Präfixe, gleiche Koordinaten, Wischgeste,
+Sichtbarkeitswechsel und die Übersicht nach Drehung ins Querformat.
+Kein physisches Gerät, kein Live-Broker und keine externen Kartenkacheln.
+
 ## Sprint 3 – Mobiler Live-Paketmonitor
 
 Stand 17.12.2026. [Mobile Live](static/mobile/live.js) unter `/mobile/live`

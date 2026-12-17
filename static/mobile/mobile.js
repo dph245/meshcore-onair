@@ -4,6 +4,7 @@
   const brand = document.querySelector('#brand');
   const back = document.querySelector('#back');
   const channelsTab = document.querySelector('#channels-tab');
+  const mapTab = document.querySelector('#map-tab');
   const liveTab = document.querySelector('#live-tab');
   const moreTab = document.querySelector('#more-tab');
   const connection = document.querySelector('#connection');
@@ -838,7 +839,7 @@
       if (!restore && previous.channel && !previous.message && archives.has(previous.channel)) {
         previous.archive.scroll = screen.scrollTop;
       }
-      if (!previous.channel && !previous.menu && !previous.live) channelScroll = screen.scrollTop;
+      if (!previous.channel && !previous.menu && !previous.live && !previous.networkMap) channelScroll = screen.scrollTop;
     }
 
     const archive = channel ? archives.get(channel) : null;
@@ -856,15 +857,18 @@
       reconnectDelay = 1000;
       queueMicrotask(connect);
     }
+    mapTab.removeAttribute('aria-current');
     liveTab.removeAttribute('aria-current');
     moreTab.removeAttribute('aria-current');
-    if (live) {
+    view.networkMap = location.pathname === '/mobile/map';
+    if (live || view.networkMap) {
       channelsTab.removeAttribute('aria-current');
-      liveTab.setAttribute('aria-current', 'page');
+      (live ? liveTab : mapTab).setAttribute('aria-current', 'page');
       back.hidden = brand.hidden = true;
       title.hidden = false;
-      title.textContent = 'Live';
-      view.live = mobilePacketMonitor(screen, view.controller.signal, node, action);
+      title.textContent = live ? 'Live' : 'Karte';
+      if (live) view.live = mobilePacketMonitor(screen, view.controller.signal, node, action);
+      else mobileNetworkMap(screen, view.controller.signal, node, action, loadLeaflet);
       return;
     }
     if (view.menu) {
@@ -935,7 +939,7 @@
   }
 
   function needsSync(view) {
-    if (view.menu || view.live) return false;
+    if (view.menu || view.live || view.networkMap) return false;
     if (view.channel) {
       const { archive } = view;
       return archive.liveCursor && (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)
@@ -1134,6 +1138,7 @@
     if (snapshot || Object.hasOwn(status, 'connected')) mqttConnected = status.connected;
     setConnection(mqttConnected ? 'Live' : 'MQTT getrennt', mqttConnected === true);
     if (current.live) {
+      repeaterMapVisibility.receive(frame);
       current.live.receive(frame);
       return;
     }
@@ -1231,7 +1236,7 @@
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
       panel.append(action('Einstellungen', () => openSection('settings'), 'menu-link'),
-        node('p', '', 'Karte, Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
+        node('p', '', 'Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
     }
     screen.replaceChildren(panel);
     screen.scrollTop = 0;
@@ -1248,6 +1253,7 @@
   applyTheme();
   systemTheme.addEventListener('change', applyTheme);
   history.scrollRestoration = 'manual';
+  mapTab.addEventListener('click', () => openSection('map'));
   liveTab.addEventListener('click', () => openSection('live'));
   moreTab.addEventListener('click', () => {
     if (location.pathname === '/mobile/settings') back.click();
@@ -1259,7 +1265,7 @@
     } else history.back();
   });
   channelsTab.addEventListener('click', () => {
-    if (current.menu || current.live) openSection('channels');
+    if (current.menu || current.live || current.networkMap) openSection('channels');
     else if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
   });
   window.addEventListener('popstate', event =>

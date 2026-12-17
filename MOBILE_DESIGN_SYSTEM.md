@@ -14,7 +14,7 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
 - Die fünf gleich breiten Plätze sind Kanäle, Live, Karte, Mesh und Mehr.
   Jeder Eintrag kombiniert Symbol und Text und ist mindestens 48 px hoch.
   Der aktive Bereich erhält eine mintfarbene Fläche und `aria-current`.
-  Karte und Mesh bleiben bis zur jeweiligen Umsetzung deaktiviert.
+  Mesh bleibt bis Sprint 5 deaktiviert.
 - `/mobile` und `/mobile/channels` öffnen die Kanalliste. Kanal, Nachricht
   und Ausbreitung bleiben im Browserverlauf der Kanalansicht.
   `/mobile/more` öffnet Mehr, `/mobile/settings` die Einstellungen.
@@ -25,6 +25,12 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
   durch einen, zwei oder drei Balken für unter −2, −2 bis 0 und über 0 dB.
   Fehlende Messwerte erhalten einen Gedankenstrich. Filter und Details öffnen
   sich als modale Bereiche am unteren Rand mit eigenem Scrollbereich.
+- `/mobile/map` nutzt die gesamte Fläche zwischen Kopf und Navigation.
+  Die Karte gruppiert Nodes in 44-Pixel-Zellen. R, C, RS und S
+  stehen für Repeater, Companion, RoomServer und Sensor. Historische Repeater
+  haben eine gestrichelte Umrandung. Die Detailkarte lässt sich durch
+  Wischen oder Tippen auf den Griff vergrößern. Die Übersicht passt sich bei
+  Drehung an, ein individuell gewählter Ausschnitt behält seine Zoomstufe.
 - Neue Ansichten erhalten eine explizite Serverroute und müssen bei direktem
   Aufruf und Neuladen funktionieren. Ausstehende Abrufe beim Ansichtswechsel
   abbrechen. Verdeckte Ansichten dürfen den sichtbaren Inhalt nicht ersetzen.
@@ -51,4 +57,5 @@ zusätzlich den Live-Abgleich testen.
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_archive.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_live.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_packets.py
+PYTHONPATH=. .venv/bin/python tests/browser_mobile_map.py
 ```
