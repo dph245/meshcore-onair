@@ -104,6 +104,11 @@ Das Compose-Standardnetz verwendet auf Linux die Bridge `br-onair`
 Parallele OnAir-Projekte auf demselben Host verwenden unterschiedliche
 Bridge-Namen.
 
+Auf dem VPS legt die lokale `compose.override.yaml` zusätzlich das
+[Gateway für den Admin-Zugriff](docs/admin-passkeys.md#festes-gateway-auf-dem-vps)
+auf `172.18.0.1` fest. Bei einem neuen Checkout die Datei vor dem ersten
+Compose-Start wiederherstellen.
+
 Wenn der Broker auf dem Docker-Host IPv4-MQTT auf Port 1883 annimmt,
 gehört die passende Freigabe vor die abschließende Sperre seiner
 Input-Kette. Eine bestehende Regel für einen automatisch erzeugten

@@ -7,6 +7,44 @@ WebAuthn-Hostnamen `observer.wfmail.me`. Im Alltag öffnet der Betreiber
 bestätigt die Anmeldung auf seinem Gerät. Die Verwaltung verwendet weiterhin
 ein Administratorkonto. [WebAuthn-Spezifikation](https://www.w3.org/TR/webauthn-3/#relying-party-identifier)
 
+## Festes Gateway auf dem VPS
+
+Auf `observer.wfmail.me` sieht OnAir den nginx-Prozess auf dem Host unter
+der Gateway-Adresse der Docker-Bridge `br-onair`. Der feste Bridge-Name
+stabilisiert die nftables-Regel für MQTT. Die Gateway-Adresse legt Compose
+separat fest. Weicht der nginx-Socket-Peer von `ONAIR_ADMIN_TRUSTED_PROXY`
+ab, antwortet OnAir auf `/admin` zum Schutz der Verwaltung mit HTTP 404.
+
+Im VPS-Checkout liegt neben `compose.yaml` die lokale, nicht versionierte
+`compose.override.yaml`. Bei einem neuen Checkout diese Datei wiederherstellen.
+Compose lädt sie beim regulären Aufruf ohne `-f` automatisch.
+
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+          gateway: 172.18.0.1
+```
+
+In der VPS-`.env` gilt dazu `ONAIR_ADMIN_TRUSTED_PROXY=172.18.0.1`.
+Diese Adressen gelten für diesen Host. Auf anderen Hosts zuerst freie
+Subnetze und den tatsächlichen nginx-Socket-Peer prüfen.
+
+Vor dem Start mit `docker compose config -q` die Konfiguration prüfen.
+Nach einer Neuerstellung des Netzes das aktive Gateway kontrollieren:
+
+```sh
+docker network inspect meshcore-onair_default --format '{{json .IPAM.Config}}'
+```
+
+Beim Test am 17.12.2026 blieb das Gateway trotz neuer Netzwerk-ID bei
+`172.18.0.1`. Für die Betriebskontrolle muss `/admin` per HTTP 303 auf
+`/admin/login` weiterleiten und dort die Passkey-Anmeldung mit HTTP 200
+anzeigen. Den MQTT-Empfang separat durch neue Einträge in der Archivtabelle
+`packets` nach dem Start bestätigen.
+
 ## Einmalige Aktivierung am VPS
 
 1. Vor der Aktivierung den üblichen Git- und Compose-Ablauf verwenden.
@@ -32,7 +70,7 @@ ein Administratorkonto. [WebAuthn-Spezifikation](https://www.w3.org/TR/webauthn-
    ONAIR_ADMIN_AUTH=passkey
    ONAIR_ADMIN_ORIGIN=https://observer.wfmail.me
    ONAIR_ADMIN_CIDRS=
-   ONAIR_ADMIN_TRUSTED_PROXY=172.20.0.1
+   ONAIR_ADMIN_TRUSTED_PROXY=172.18.0.1
    ONAIR_ADMIN_PASSKEY_DB=/data/onair-passkeys.sqlite3
    ```
 
