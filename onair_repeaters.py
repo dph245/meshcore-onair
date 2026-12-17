@@ -1,6 +1,7 @@
 """Reception statistics for the immediate transmitter of flood packets."""
 from datetime import datetime
 from onair_prefixes import unique_prefix
+from onair_observer_radio import observer_display_id
 
 
 def repeater_token(packet):
@@ -63,7 +64,7 @@ def attach_observer_signals(items, rows):
             continue
         signal = dict(row)
         del signal['token']
-        signal['origin_id'] = signal['origin_id'] or None
+        signal['origin_id'] = observer_display_id(signal['origin_id']) or None
         observer = signal['origin_id']
         previous = signals[item['id']].get(observer)
         if previous is None:

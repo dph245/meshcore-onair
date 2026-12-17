@@ -713,6 +713,163 @@ for (const button of archiveTimes) button.onclick = () => {
 since.oninput = until.oninput = archiveForm.onreset = () => setArchiveHours(0);
 setArchiveHours(0);
 
+const archiveTimeline = document.getElementById('archive-timeline');
+const archiveShare = document.getElementById('archive-share');
+const archiveDialog = document.getElementById('archive-dialog');
+const archiveBody = document.getElementById('archive-dialog-body');
+const observerOptions = document.getElementById('archive-observers');
+let archiveOverlay, receptionMap;
+
+archiveForm.elements.origin_id.onfocus = async () => {
+  if (observerOptions.children.length) return;
+  try {
+    const response = await fetch('/api/archive/observers');
+    if (!response.ok) return;
+    const observers = await response.json();
+    observerOptions.replaceChildren(...observers.map(item =>
+      new Option(observerLabel(item, true), item.origin_id)));
+  } catch { /* Exact ID entry remains available. */ }
+};
+
+archiveDialog.querySelector('button').onclick = () => archiveDialog.close();
+archiveDialog.onclose = () => {
+  archiveOverlay.abort();
+  receptionMap?.remove();
+  receptionMap = null;
+  archiveBody.replaceChildren();
+};
+
+function archiveOverlayStart(title) {
+  archiveOverlay = new AbortController();
+  document.getElementById('archive-dialog-title').textContent = title;
+  archiveBody.textContent = 'Daten werden geladen …';
+  archiveDialog.showModal();
+  return archiveOverlay.signal;
+}
+
+archiveShare.onclick = () => {
+  archiveOverlayStart('Suche teilen');
+  const link = document.createElement('input');
+  link.className = 'ui-control';
+  link.readOnly = true;
+  link.setAttribute('aria-label', 'Suchlink');
+  link.value = location.origin + '/archive#search?' + archiveQuery;
+  const copy = text('button', 'Link kopieren', 'ui-control ui-control-primary');
+  copy.onclick = async () => {
+    link.select();
+    try {
+      await navigator.clipboard.writeText(link.value);
+      copy.textContent = 'Kopiert';
+    } catch { copy.textContent = 'Bitte manuell kopieren'; }
+  };
+  archiveBody.replaceChildren(text('p', 'Der Link enthält die zuletzt ausgeführte Suche einschließlich Suchtext und Filter. Beim Öffnen wird das Archiv erneut abgefragt.'), link, copy);
+  link.select();
+};
+
+function restoreArchiveLink() {
+  const values = new URLSearchParams(location.hash.slice('#search?'.length));
+  const query = new URLSearchParams();
+  archiveForm.reset();
+  for (const key of ['q', 'kind', 'channel', 'origin_id', 'since', 'until']) {
+    const value = key === 'origin_id' ? observerDisplayId(values.get(key)) : values.get(key);
+    if (!value) continue;
+    const field = archiveForm.elements[key];
+    if (key === 'since' || key === 'until') {
+      const date = new Date(Number(value) * 1000);
+      if (!Number.isFinite(date.getTime()) || Number(value) < 0 || Number(value) > 253402300799) {
+        archiveStatus.textContent = 'Ungültige Zeit im Suchlink.';
+        return;
+      }
+      field.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    } else field.value = value;
+    query.set(key, value);
+  }
+  searchArchive(false, query);
+}
+
+archiveTimeline.onclick = async () => {
+  const signal = archiveOverlayStart('Zeitverteilung');
+  const params = new URLSearchParams(archiveQuery);
+  params.set('timeline', 'true');
+  params.set('before', Number(archiveResults.firstElementChild.dataset.id) + 1);
+  try {
+    const response = await fetch('/api/archive?' + params, {signal});
+    if (!response.ok) throw Error();
+    const {counts, start, end} = await response.json();
+    if (signal.aborted) return;
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    if (!total) { archiveBody.textContent = 'Keine Treffer mehr verfügbar.'; return; }
+    const format = seconds => new Date(seconds * 1000).toLocaleString('de-DE',
+      end - start < 120 ? {dateStyle: 'short', timeStyle: 'medium'} : undefined);
+    const chart = text('div', '', 'archive-chart');
+    const caption = text('p', '');
+    const max = Math.max(...counts);
+    counts.forEach((value, i) => {
+      const from = start + i * (end - start) / counts.length;
+      const to = start + (i + 1) * (end - start) / counts.length;
+      const bar = text('button', '');
+      const fill = text('span', '');
+      fill.style.height = (100 * value / max) + '%';
+      fill.hidden = !value;
+      bar.append(fill);
+      bar.title = format(from) + ' – ' + format(to) + ' · ' + value.toLocaleString('de-DE') + ' Empfänge';
+      bar.setAttribute('aria-label', bar.title);
+      bar.onfocus = bar.onmouseenter = bar.onclick = () => {
+        chart.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+        bar.setAttribute('aria-pressed', 'true');
+        caption.textContent = bar.title;
+      };
+      chart.append(bar);
+      if (i === counts.indexOf(max)) bar.onclick();
+    });
+    archiveBody.replaceChildren(text('p', total.toLocaleString('de-DE') + ' Empfänge · gesamte Suche · Ortszeit'),
+      chart, text('div', format(start) + ' – ' + format(end), 'muted'), caption);
+  } catch {
+    if (!signal.aborted) archiveBody.textContent = 'Zeitverteilung nicht verfügbar. Bitte den Zeitraum eingrenzen.';
+  }
+};
+
+async function showReceptionMap(id) {
+  const signal = archiveOverlayStart('Empfangskarte');
+  try {
+    const response = await fetch('/api/archive/receptions/' + id + '/map', {signal, cache: 'no-store'});
+    if (!response.ok) throw Error();
+    const {points, paths: [path]} = await response.json();
+    if (signal.aborted) return;
+    const refs = [...(path.hops || []), path.observer];
+    const labels = refs.map((ref, i) => {
+      const point = points[ref];
+      const role = i === refs.length - 1 ? 'Observer' : 'Hop ' + (i + 1);
+      const issue = ['ambiguous', 'collision'].includes(ref) ? 'mehrdeutig' : 'Position fehlt';
+      return role + ' · ' + (point ? point.name + (point.approximate ? ' (ungefähr)' : '') : issue);
+    });
+    archiveBody.replaceChildren(text('p', 'Standorte zum Empfangszeitpunkt laut Archiv. Gestrichelte Abschnitte sind aus dem Flood-Pfad rekonstruiert.'),
+      text('p', labels.join(' → ')));
+    if (!points.length) return;
+    const canvas = text('div', '', 'archive-map');
+    archiveBody.prepend(canvas);
+    const map = receptionMap = L.map(canvas, {zoomAnimation: false, fadeAnimation: false});
+    map.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+    const positions = points.map(p => [p.lat, p.lon]);
+    map.fitBounds(positions, {padding: [40, 40], maxZoom: 13});
+    refs.forEach((ref, i) => {
+      if (!Number.isInteger(ref)) return;
+      const observer = i === refs.length - 1;
+      const color = observer ? '#704292' : '#087665';
+      if (Number.isInteger(refs[i - 1])) {
+        L.polyline([positions[refs[i - 1]], positions[ref]], {color, dashArray: observer ? null : '6 5'}).addTo(map);
+      }
+      L.circleMarker(positions[ref], {color, fillOpacity: 1, radius: 7})
+        .bindTooltip(text('span', labels[i])).addTo(map);
+    });
+  } catch {
+    if (!signal.aborted) archiveBody.textContent = 'Für diesen Empfang ist keine Karte verfügbar.';
+  }
+}
+
 function showArchiveReception(entry, item, content) {
   archiveResults.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
   entry.setAttribute('aria-pressed', 'true');
@@ -720,7 +877,7 @@ function showArchiveReception(entry, item, content) {
   const heading = text('h3', d.payload_name + (d.group_channel ? ' · ' + d.group_channel : ''));
   const facts = document.createElement('dl');
   for (const [label, value] of [
-    ['Empfang', new Date(p.received_at).toLocaleString()], ['Observer', observerLabel(p)],
+    ['Empfang', new Date(p.received_at).toLocaleString()], ['Observer', observerLabel({...p, origin_id: observerDisplayId(p.origin_id)})],
     ['RSSI', measurement(p.rssi, 'dBm')], ['SNR', snrMeasurement(p.snr)],
     ['Scope', scopeLabel(d)], ['Letzter Hop', receptionLastHop(p)], ['Hash', p.observer_hash],
   ]) {
@@ -731,6 +888,11 @@ function showArchiveReception(entry, item, content) {
   archiveDetail.replaceChildren(heading, text('div', content, 'archive-content'), facts, receptionPath(p));
   for (const [role, token] of Object.entries(d.ambiguous_peer_addresses || {})) {
     archiveDetail.append(text('p', (role === 'sender' ? 'Sender' : 'Ziel') + ' ' + token + ' · mehrdeutig', 'archive-warning'));
+  }
+  if (p.direction === 'rx' && d.payload_type !== 9 && [0, 1].includes(d.route_type)) {
+    const mapButton = text('button', 'Empfangskarte', 'ui-control');
+    mapButton.onclick = () => showReceptionMap(item.id);
+    archiveDetail.append(mapButton);
   }
   appendPayloadDetails(archiveDetail, d);
   const raw = document.createElement('details');
@@ -746,6 +908,7 @@ function appendArchiveReception(item) {
     ? (d.group_text ?? d.group_text_status ?? 'Nicht entschlüsselbar')
     : (d.advert?.name || d.advert_status || d.payload_summary || '');
   const entry = text('button', '', 'archive-entry');
+  entry.dataset.id = item.id;
   entry.type = 'button';
   entry.setAttribute('aria-controls', 'archive-detail');
   entry.setAttribute('aria-pressed', 'false');
@@ -755,7 +918,7 @@ function appendArchiveReception(item) {
   const count = d.hops?.length;
   const route = d.payload_type === 9 || count == null ? '' :
     count + (count === 1 ? ' Hop' : ' Hops') + ([2, 3].includes(d.route_type) ? ' ausstehend' : '');
-  bottom.append(text('span', observerLabel(p, true)), text('span', route), snrMeasurement(p.snr));
+  bottom.append(text('span', observerLabel({...p, origin_id: observerDisplayId(p.origin_id)}, true)), text('span', route), snrMeasurement(p.snr));
   entry.append(top, text('span', content || '—'), bottom);
   entry.onclick = () => {
     showArchiveReception(entry, item, content);
@@ -769,12 +932,15 @@ function appendArchiveReception(item) {
 }
 
 let archiveQuery = new URLSearchParams(), archiveBefore = null, archiveLoading = false;
-async function searchArchive(more = false) {
+async function searchArchive(more = false, restored = null) {
   if (archiveLoading) return;
   archiveLoading = true;
   archiveMore.disabled = true;
   archiveForm.querySelector('[type=submit]').disabled = true;
   if (!more) {
+    if (!restored && location.hash.startsWith('#search?')) history.replaceState(null, '', '/archive');
+    const observer = archiveForm.elements.origin_id;
+    observer.value = observerDisplayId(observer.value.trim());
     archiveQuery = new URLSearchParams();
     for (const [key, value] of new FormData(archiveForm)) {
       if (value) archiveQuery.set(key, key === 'since' || key === 'until' ? String(new Date(value).getTime() / 1000) : key === 'kind' ? value.toUpperCase() : value);
@@ -784,6 +950,8 @@ async function searchArchive(more = false) {
       archiveQuery.set('since', now - archiveHours * 3600);
       archiveQuery.set('until', now);
     }
+    if (restored) archiveQuery = restored;
+    archiveTimeline.hidden = archiveShare.hidden = true;
     archiveDetail.hidden = true;
     archiveDetail.replaceChildren();
     archiveResults.parentElement.scrollTop = 0;
@@ -799,6 +967,8 @@ async function searchArchive(more = false) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     for (const item of result.items) appendArchiveReception(item);
+    archiveShare.hidden = false;
+    archiveTimeline.hidden = !archiveResults.children.length;
     archiveBefore = result.next_before;
     archiveMore.hidden = archiveBefore == null;
     archiveStatus.textContent = !archiveResults.children.length ? 'Keine Empfänge gefunden. Filter oder Zeitraum ändern.' :
@@ -872,8 +1042,10 @@ function showLocationTab() {
   const path = location.pathname.startsWith('/channels/') ? '/channels' : location.pathname;
   const tab = tabs.find(item => item.pathname === path) || tabs[0];
   const focusTab = tabs.includes(document.activeElement);
+  if (archiveDialog.open) archiveDialog.close();
   if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab, false);
   else if (tab.id === 'tab-channels') ChannelView.open();
+  if (tab.id === 'tab-archive' && location.hash.startsWith('#search?')) restoreArchiveLink();
   if (focusTab) tab.focus({preventScroll: true});
 }
 window.addEventListener('popstate', showLocationTab);

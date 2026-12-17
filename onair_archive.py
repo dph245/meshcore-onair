@@ -29,6 +29,7 @@ from onair_trace import trace_sessions, WINDOW_SECONDS as TRACE_WINDOW_SECONDS
 import onair_trace_history as trace_history
 from onair_trace_positions import TracePositionCache
 from onair_observers import record_observer, observer_comparison
+from onair_observer_radio import PUBLIC_KEY, observer_display_id
 from onair_observer_radio import current_radio_profiles, migrate_radio, radio_profile_at, record_radio
 from onair_neighbors import (record_path, record_path_pairs, rebuild_path_pairs,
                              neighbor_summary, neighbor_page, neighbor_map)
@@ -37,7 +38,7 @@ import onair_admin_history as admin_history
 from onair_mobile_archive import activity as mobile_activity
 from onair_mobile_archive import live_messages as mobile_live_messages
 from onair_mobile_archive import messages as mobile_messages
-from onair_mobile_archive import propagation as mobile_propagation
+from onair_mobile_archive import propagation as mobile_propagation, project_receptions
 from onair_mobile_archive import receptions as mobile_receptions
 from onair_positions import (MODES as POSITION_MODES, backup_before_migration,
                              migrate as migrate_positions, maintain as maintain_positions,
@@ -872,7 +873,7 @@ class Archive:
                 bucket_count = max(1, limit // 4)
                 for total, row in enumerate(chain(selected, rows), 1):
                     bucket = min(bucket_count - 1, int((row[0] - start) / (end - start) * bucket_count)) if end > start else 0
-                    key = (row[2] or None, bucket)
+                    key = (observer_display_id(row[2]) or None, bucket)
                     if key not in buckets:
                         buckets[key] = [row, row, row, row]
                     else:
@@ -990,12 +991,52 @@ class Archive:
         with self.connect() as db:
             return mobile_live_messages(db, channel, cursor)
 
-    def search(self, q='', kind='', channel='', observer_hash='', since=None, until=None, before=None, limit=50):
+    def archive_observers(self):
+        with self.connect() as db:
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            observers = {}
+            for key, name in db.execute(
+                    "SELECT origin_id,origin FROM observers WHERE origin_id!='' ORDER BY last_seen,origin_id"):
+                if not policy.is_ignored(key):
+                    key = observer_display_id(key)
+                    observers[key] = name or observers.get(key)
+            return sorted((dict(origin_id=key, origin=name) for key, name in observers.items()),
+                          key=lambda item: ((item['origin'] or '').casefold(), item['origin_id']))
+
+    def reception_map(self, ident):
+        with self._mobile_map_lock, self.connect() as db:
+            db.execute('BEGIN')
+            policy = RepeaterPolicy(db)
+            row = db.execute('SELECT received,packet_json FROM packets WHERE id=?', (ident,)).fetchone()
+            if not row:
+                return None
+            received, raw = row
+            packet = policy.public_packet(json.loads(raw), received)
+            if packet is None:
+                return None
+            decoded = packet['decoded']
+            if (packet.get('direction') != 'rx' or decoded.get('payload_type') == 9
+                    or decoded.get('route_type') not in (0, 1)):
+                return None
+            return project_receptions(db, [(ident, received, packet)], policy, self._mobile_locations)
+
+    def search(self, q='', kind='', channel='', observer_hash='', since=None, until=None, before=None,
+               limit=50, *, origin_id='', timeline=False):
         clauses, args = [], []
-        for column, value in (('kind', kind), ('channel', channel), ('observer_hash', observer_hash.upper())):
+        for column, value in (('kind', kind), ('channel', channel),
+                              ('observer_hash', observer_hash.upper())):
             if value:
                 clauses.append(f'{column} = ?')
                 args.append(value)
+        if origin_id:
+            if PUBLIC_KEY.fullmatch(origin_id):
+                # Match spellings in the small observer directory. Keep the existing
+                # packets_origin_id index usable for both paging and the timeline.
+                clauses.append('origin_id IN (SELECT origin_id FROM observers WHERE origin_id=? COLLATE NOCASE)')
+            else:
+                clauses.append('origin_id=?')
+            args.append(origin_id)
         for column, op, value in (('received', '>=', since), ('received', '<=', until), ('id', '<', before)):
             if value is not None:
                 clauses.append(f'{column} {op} ?')
@@ -1018,10 +1059,46 @@ class Archive:
                 if policy.has_ignored:
                     policy.install_packet_filter(db)
                     clauses.append('onair_packet_visible(packet_json)')
-            if policy.has_ignored:
+            if policy.has_ignored or timeline:
                 deadline = time.monotonic() + 5
                 db.set_progress_handler(lambda: time.monotonic() > deadline, 10000)
             where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
+            if timeline:
+                # Same transaction and visibility predicates as the reception list.
+                start, end = since, until
+                by_time = not (kind or channel or origin_id or observer_hash or q or policy.has_ignored)
+                if start is None or end is None:
+                    if by_time:
+                        # Two index seeks instead of reading every archived timestamp.
+                        source = ' FROM packets INDEXED BY packets_received' + where
+                        low, high = (db.execute('SELECT ' + fn + '(received)' + source, args).fetchone()[0]
+                                     for fn in ('min', 'max'))
+                    else:
+                        low, high = db.execute('SELECT min(received),max(received) FROM packets' + where, args).fetchone()
+                    if low is None:
+                        return dict(start=None, end=None, counts=[])
+                    start = low if start is None else start
+                    end = high if end is None else end
+                counts = [0] * (24 if end > start else 1)
+                width = (end - start) / len(counts) or 1
+                if by_time:
+                    # Covering range counts avoid a temporary GROUP BY tree on the full archive.
+                    for i in range(len(counts)):
+                        last = i == len(counts) - 1
+                        upper = '<=' if last else '<'
+                        sql = ('SELECT count(*) FROM packets INDEXED BY packets_received'
+                               ' WHERE received>=? AND received' + upper + '?')
+                        bounds = [start + i * width, end if last else start + (i + 1) * width]
+                        if before is not None:
+                            sql += ' AND id<?'
+                            bounds.append(before)
+                        counts[i] = db.execute(sql, bounds).fetchone()[0]
+                    return dict(start=start, end=end, counts=counts)
+                sql = ('SELECT min(?,CAST((received-?)/? AS INTEGER)),count(*) FROM packets'
+                       + where + ' GROUP BY 1')
+                for bucket, count in db.execute(sql, [len(counts) - 1, start, width, *args]):
+                    counts[bucket] = count
+                return dict(start=start, end=end, counts=counts)
             rows = db.execute('SELECT id,received,packet_json FROM packets' + where + ' ORDER BY id DESC LIMIT ?',
                               args + [limit + 1]).fetchall()
         items = [dict(id=ident, packet=policy.public_packet(json.loads(raw), received))

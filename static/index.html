@@ -377,6 +377,8 @@
 </datalist>
 <label>Kanal<input class="ui-control" name="channel" list="archive-channels" placeholder="Alle Kanäle"></label>
 <datalist id="archive-channels"></datalist>
+<label>Observer<input class="ui-control" name="origin_id" list="archive-observers" placeholder="Alle Observer" autocomplete="off"></label>
+<datalist id="archive-observers"></datalist>
 <button type="submit" class="ui-control ui-control-primary">Suchen</button>
 <div class="archive-time">
 <div role="group" aria-label="Letzte Stunden oder Tage">
@@ -390,7 +392,15 @@
 <button type="reset" class="ui-control">Filter löschen</button>
 </div>
 </form>
+<div class="archive-tools">
 <p id="archive-status" role="status">Gespeicherte Empfänge suchen · Zeitraum in lokaler Zeit</p>
+<button type="button" class="ui-control" id="archive-timeline" hidden>Zeitverteilung</button>
+<button type="button" class="ui-control" id="archive-share" hidden>Suchlink</button>
+</div>
+<dialog id="archive-dialog" aria-labelledby="archive-dialog-title">
+<header><h3 id="archive-dialog-title"></h3><button type="button" class="ui-control">Schließen</button></header>
+<div id="archive-dialog-body"></div>
+</dialog>
 <div class="archive-workspace">
 <div class="archive-list">
 <div id="archive-results" aria-label="Suchergebnisse" role="group"></div>

@@ -2,6 +2,35 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Observer-Schlüssel im Archiv und Repeater-Tab
+
+Stand 17.12.2026. Vollständige 64-stellige Hex-Schlüssel erscheinen in
+Großbuchstaben. Archivsuche und Zeitverteilung erfassen die gespeicherten
+Varianten über das Observer-Verzeichnis und den Index `packets_origin_id`.
+Der Repeater-Tab vereint die Signalwerte, die Verdichtung und die RSSI-Kurven
+je Schlüssel. Empfangsreihenfolge, Rohdaten und sonstige IDs bleiben erhalten.
+322 Python-Tests, Deno für Observer und Repeater sowie Chromium für Desktop-Archiv
+und Repeater-Verlauf bestanden mit Testdaten.
+
+## Sprint 7 – Desktop-Archiv Plus
+
+Stand 17.12.2026. [Archiv](static/app.js) mit exaktem Observer-Filter,
+teilbaren Suchlinks und Zeitverteilung über alle passenden Empfänge bis
+zur neuesten Treffer-ID. Die [Abfrage](onair_archive.py) verwendet dieselben
+öffentlichen Filter wie die Trefferliste. Für die Verteilung prüft der
+SQLite-Fortschrittshandler ein Zeitbudget von fünf Sekunden.
+Die Empfangskarte einzelner Flood-Pakete teilt die historische
+[Positionsauflösung](onair_mobile_archive.py) mit der Kanalansicht.
+Bedienung und API stehen in der [README](README.md). Keine Änderungen
+an MQTT, Datenbankschema oder WebSocket.
+
+320 Python-Tests bestanden. Chromium prüfte Desktop-Archiv und Channels
+bei 1024 × 768, 1440 × 900 und 1920 × 1080 jeweils hell und dunkel,
+außerdem Archivstatistik, mobile Suche und responsive Darstellung aller
+18 Tabs. Der Archivtest prüft 52 Treffer bei 50 geladenen Karten, den
+Suchlink nach Neuladen und die Leaflet-Einzelkarte. Temporäre SQLite-Daten,
+kein Live-Broker, keine externen Kacheln oder Messungen am Produktivarchiv.
+
 ## Sprint 6 – Mobiles Archiv
 
 Stand 17.12.2026. [Archivrecherche](static/mobile/archive.js) über Mehr

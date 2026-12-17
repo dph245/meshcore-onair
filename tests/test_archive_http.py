@@ -63,12 +63,56 @@ class ArchiveHttpTests(unittest.TestCase):
         self.assertEqual(body, dict(total_packets=1, packets_last_24h=1,
                                     database_bytes=self.archive.path.stat().st_size))
 
+    def test_filtered_timeline_counts_unpaged_public_receptions(self):
+        from test_mobile_archive import BASE, HIDDEN, ignored, put, reception
+        key = '1a' * 32
+        ids = put(self.archive, [reception(t, observer=key) for t in (0, 0, 12, 24, 25)]
+                  + [reception(12, observer=HIDDEN), reception(12, observer='1a' * 31 + 'ff')])
+        status, timeline = asyncio.run(get('/api/archive', timeline=True, since=BASE,
+                                          until=BASE + 24, before=ids[4]))
+        self.assertEqual(status, 200)
+        self.assertEqual(timeline['counts'], [2] + [0]*11 + [1] + [0]*10 + [1])
+        self.assertEqual(sum(self.archive.search(timeline=True)['counts']), 8)
+        ignored(self.archive)
+        params = dict(since=BASE, until=BASE + 24, origin_id=key, kind='GRP_TXT',
+                      channel='Public', q='Mira', limit=1)
+        status, result = asyncio.run(get('/api/archive', **params))
+        self.assertEqual((status, result['items'][0]['id']), (200, ids[3]))
+        status, result = asyncio.run(get('/api/archive', **params, timeline=True))
+        self.assertEqual(status, 200)
+        self.assertEqual(result['counts'], [2] + [0]*11 + [1] + [0]*10 + [1])
+        status, result = asyncio.run(get('/api/archive', timeline=True, before=ids[4], origin_id=key))
+        self.assertEqual(sum(result['counts']), 4)
+        self.assertEqual(result['end'], BASE + 24)
+        self.assertEqual(asyncio.run(get('/api/archive', timeline=True, origin_id=HIDDEN))[1]['counts'], [])
+        self.assertEqual(asyncio.run(get('/api/archive', timeline=True, since=10, until=1))[0], 422)
+        observers = asyncio.run(get('/api/archive/observers'))[1]
+        self.assertIn(key.upper(), [item['origin_id'] for item in observers])
+        self.assertNotIn(HIDDEN, [item['origin_id'] for item in observers])
+        self.assertEqual(asyncio.run(get(f'/api/archive/receptions/{ids[5]}/map'))[0], 404)
+
+    def test_observer_key_variants_share_filter_and_timeline(self):
+        from test_mobile_archive import put, reception
+        key = 'ab' * 32
+        variants = [key, key.upper(), 'Ab' * 32]
+        put(self.archive, [dict(reception(i, observer=value), origin=f'Name {i}')
+                           for i, value in enumerate(variants + ['Legacy', 'legacy', 'ab' * 31 + 'ac'])])
+        options = self.archive.archive_observers()
+        self.assertEqual([o for o in options if o['origin_id'].upper() == key.upper()],
+                         [dict(origin_id=key.upper(), origin='Name 2')])
+        for value in variants:
+            page = self.archive.search(origin_id=value, limit=2)
+            tail = self.archive.search(origin_id=value, before=page['next_before'])
+            self.assertEqual([row['packet']['origin_id'] for row in page['items'] + tail['items']], variants[::-1])
+            self.assertEqual(sum(self.archive.search(origin_id=value, timeline=True)['counts']), 3)
+        self.assertEqual(len(self.archive.search(origin_id='Legacy')['items']), 1)
+
     def test_injection_payloads_remain_literal(self):
         async def check():
             for payload in ("' OR 1=1 --", "x' UNION SELECT 1,2 --",
                             "'; DROP TABLE packets; --", "'/**/OR/**/1=1--",
                             '" OR "1"="1', '%', '_', "' OR 1=1 --*"):
-                for path, fields in (('/api/archive', ('q', 'kind', 'channel', 'observer_hash')),
+                for path, fields in (('/api/archive', ('q', 'kind', 'channel', 'observer_hash', 'origin_id')),
                                      ('/api/nodes', ('q',))):
                     for field in fields:
                         with self.subTest(path=path, field=field, payload=payload):

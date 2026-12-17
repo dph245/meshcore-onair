@@ -553,12 +553,30 @@ def mobile():
                         headers={'Cache-Control': 'no-cache'})
 
 
+@app.get("/api/archive/observers")
+def archive_observers():
+    return JSONResponse(app.state.archive.archive_observers(), headers={'Cache-Control': 'no-store'})
+
+
+@app.get("/api/archive/receptions/{ident}/map")
+def archive_reception_map(ident: int = PathParam(ge=1, le=2**63 - 1)):
+    result = app.state.archive.reception_map(ident)
+    if result is None:
+        raise HTTPException(404, 'Keine öffentliche Empfangskarte verfügbar.')
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
 @app.get("/api/archive")
 def search_archive(q: str = Query('', max_length=200), kind: str = '', channel: str = '',
                    observer_hash: str = '', since: float | None = None, until: float | None = None,
-                   before: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=100)):
+                   before: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=100),
+                   origin_id: str = '', timeline: bool = False):
+    if timeline and (any(t is not None and not 0 <= t <= 253402300799 for t in (since, until))
+                     or (since is not None and until is not None and since > until)):
+        raise HTTPException(422, 'Ungültiger Zeitraum.')
     try:
-        return app.state.archive.search(q, kind, channel, observer_hash, since, until, before, limit)
+        return app.state.archive.search(q, kind, channel, observer_hash, since, until, before, limit,
+                                        origin_id=origin_id, timeline=timeline)
     except sqlite3.OperationalError as exc:
         raise HTTPException(503, 'Archiv momentan nicht verfügbar. Bitte Suche eingrenzen.') from exc
 

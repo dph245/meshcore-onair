@@ -1215,7 +1215,7 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
 .archive-heading .archive-stats { margin:0; border:0; background:none; padding:0 }
 .archive-heading dd { margin:0; font-size:15px }
 #archive-search {
-  display:grid; grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) auto;
+  display:grid; grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;
   background:var(--ui-surface); border:1px solid var(--ui-rule); padding:12px; border-radius:var(--ui-radius);
 }
 #archive-search input { width:100%; min-width:0; max-width:100%; box-sizing:border-box }
@@ -1272,4 +1272,25 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #archive-search > :is(label:first-child,button) { grid-column:1/-1 }
   .archive-time label { width:100% }
   .archive-time [role=group] { gap:3px }
+}
+
+.archive-tools, #archive-dialog header { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.archive-tools { margin:8px 0; }
+#archive-status, #archive-dialog h3 { margin:0 auto 0 0; }
+#archive-dialog {
+  width:min(740px,90vw); padding:16px; box-sizing:border-box; overflow-wrap:anywhere;
+  border:1px solid var(--ui-rule); border-radius:var(--ui-radius);
+  background:var(--ui-surface); color:var(--ui-ink);
+}
+#archive-dialog::backdrop { background:#09191c88; }
+#archive-dialog header { margin-bottom:12px; }
+#archive-dialog input { max-width:none; width:100%; box-sizing:border-box; margin-bottom:10px; }
+.archive-chart { display:flex; height:180px; gap:3px; border-bottom:1px solid var(--ui-rule); margin-bottom:6px; }
+.archive-chart button { flex:1; min-width:0; display:flex; align-items:end; padding:0; border:0; background:var(--ui-canvas); }
+.archive-chart span { width:100%; background:var(--ui-accent); min-height:2px; }
+.archive-chart button[aria-pressed=true] span { background:var(--ui-observer); }
+.archive-map { height:min(50vh,420px); }
+@media (max-width:950px) {
+  #archive-search label:has([name=origin_id]) { grid-column:1/-1; }
+  .archive-chart button { min-height:0; min-width:0; }
 }

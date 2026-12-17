@@ -30,6 +30,11 @@ def _text(value, limit=256):
     return value if value.isprintable() else None
 
 
+def observer_display_id(value):
+    """Use one display and grouping key without rewriting the captured ID."""
+    return value.upper() if value and PUBLIC_KEY.fullmatch(value) else value
+
+
 def observer_identity(value):
     """Retain opaque legacy IDs and canonicalize full hexadecimal public keys."""
     value = _text(value)

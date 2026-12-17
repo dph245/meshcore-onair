@@ -463,16 +463,22 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
     rows = [(ident, seed[0], packet)]
     _, exhausted, _ = _collect_receptions(state, seed, identity, rows, seed, MAP_LIMIT)
 
-    identities = Identities(db, policy=state.policy)
+    return project_receptions(db, rows, state.policy, position_cache, topology=topology,
+                              candidates=candidates, limited=not exhausted)
+
+
+def project_receptions(db, rows, policy, position_cache, *, topology=False, candidates=False, limited=False):
+    """Resolve public flood paths without connecting across missing positions."""
+    identities = Identities(db, policy=policy)
     keys = sorted(key for key, record in identities.nodes.items()
-                  if record['node_type'] == 2 and not state.policy.is_ignored(key))
+                  if record['node_type'] == 2 and not policy.is_ignored(key))
     resolved = {}
     for _, received, packet in rows:
         decoded = packet['decoded']
         if decoded.get('route_type') not in (0, 1):
             continue
         for token in _path(decoded) or ():
-            historical = state.policy.historical_collision(token.hex(), received)
+            historical = policy.historical_collision(token.hex(), received)
             if (token, historical) in resolved:
                 continue
             key, ambiguous = classify_prefix(keys, token.hex())
@@ -497,7 +503,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
             observers[key] = dict(public_key=key, state='resolved')
 
     if topology:
-        result = _topology(rows, identities, resolved, observers, state.policy, limited=not exhausted)
+        result = _topology(rows, identities, resolved, observers, policy, limited=limited)
         if candidates:
             # Use the same non-ignored repeater keys as the route resolver.
             # Historical ambiguity can persist with fewer than two public matches.
@@ -518,7 +524,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
     def reference(record, stamp, kind, label):
         if record['state'] != 'resolved':
             return record['state']
-        point, issue = locate(record, locations, stamp, state.policy)
+        point, issue = locate(record, locations, stamp, policy)
         if point is None:
             return issue
         key = (kind, record['public_key'], point['latitude'], point['longitude'], bool(point.get('approximate')))
@@ -532,7 +538,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
         path = _path(decoded) if decoded.get('route_type') in (0, 1) else None
         hops = []
         for token in path or ():
-            record = resolved[token, state.policy.historical_collision(token.hex(), received)]
+            record = resolved[token, policy.historical_collision(token.hex(), received)]
             label = identities.nodes.get(record['public_key'], {}).get('name') or token.hex()
             hops.append(reference(record, received, 'repeater', label))
         observer_key = observer_identity(packet.get('origin_id'))
@@ -546,7 +552,7 @@ def propagation(db, channel, ident, cursor, renew=False, *, position_cache=None,
             if rssi is not None or snr is not None:
                 item['signal'] = [rssi, snr]
         paths.append(item)
-    return dict(points=points, paths=paths, limited=not exhausted)
+    return dict(points=points, paths=paths, limited=limited)
 
 
 def _topology(rows, identities, resolved, observers, policy, *, limited):

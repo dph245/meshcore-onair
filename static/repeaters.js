@@ -210,6 +210,7 @@ async function loadRepeaterHistory(view, explicit = false) {
       delete result.points;
       delete result.observers;
     }
+    for (const sample of result.items) sample.origin_id = observerDisplayId(sample.origin_id);
     // Count changes cover new receptions (including late arrivals). The oldest
     // retained point determines when an otherwise unchanged time window expires.
     const expires = result.valid_for === null ? Infinity : started + (result.valid_for ?? 60) * 1000;

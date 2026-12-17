@@ -479,9 +479,38 @@ gepufferte Empfänge fehlen. Bei Schreibfehlern wird erneut versucht; maximal
 Terminal und in der Live-Werkzeugleiste gemeldet. Ein fehlgeschlagenes abschließendes
 Speichern wird als Fehler gemeldet. Liveansicht und Archiv haben getrennte Puffer.
 
-Im Bereich **Archiv** nach Text, Hop, gespeichertem Node-Namen oder Hash suchen;
-Typ, Kanal und lokalen Zeitraum optional einschränken. Ergebnisse erscheinen als
-einzelne Empfänge in Seiten zu 50 Einträgen, Details durch Aufklappen. Neue Empfänge
+Im Bereich **Archiv** nach Text, Hop, gespeichertem Node-Namen oder Hash suchen.
+Typ, Kanal, Observer und lokaler Zeitraum sind optional. Der Observer-Filter
+verwendet die vollständige gespeicherte ID. Archiv und Repeater-Tab zeigen
+64-stellige Hex-Schlüssel in Großbuchstaben und fassen unterschiedliche
+Schreibweisen desselben Schlüssels zusammen. Die Suche und Zeitverteilung
+berücksichtigen alle Schreibweisen. Andere IDs bleiben schreibungsabhängig.
+Die ursprünglichen Paketdaten bleiben unverändert. Die Trefferliste lädt jeweils 50 einzelne Empfänge. Die Auswahl
+öffnet die Details neben der Liste.
+
+- „Suchlink“ erzeugt einen Link zur zuletzt ausgeführten Suche. Die Schnellwahl
+  wird dabei in absolute Zeitgrenzen umgerechnet. Der Link enthält auch
+  Suchtext und Observer-ID im URL-Fragment. Wer ihn erhält, kann die Kriterien
+  lesen. Beim Öffnen fragt der Browser den aktuellen öffentlichen Stand ab.
+- „Zeitverteilung“ zählt auf Anforderung alle passenden Empfänge bis zur
+  neuesten ID der Trefferliste in 24 gleich langen Zeitabschnitten. Bei
+  identischen Zeitgrenzen gibt es einen Abschnitt. Fehlende Grenzen ergeben
+  sich aus dem ersten bzw. letzten passenden Empfang. Fokus oder Mauszeiger
+  auf einem Balken zeigt Zeitraum und Anzahl. Bei Zeitüberschreitung bitte
+  den Zeitraum eingrenzen.
+- „Empfangskarte“ öffnet für einen Flood-Empfang die archivierten Standorte
+  zum Empfangszeitpunkt. Die gestrichelte Linie verbindet benachbarte Hops,
+  die durchgezogene den letzten Hop mit dem Observer. Fehlende Positionen
+  und Mehrdeutigkeiten unterbrechen die Linie. TRACE und Restpfade von
+  Direktpaketen sind von dieser Darstellung ausgenommen.
+
+Die API `/api/archive` unterstützt `origin_id` für exakte Treffer und
+`timeline=true` für die Verteilung mit `start`, `end` (Unix-Sekunden) und
+`counts`. Die Verteilung berücksichtigt `before` und ignoriert das Seitenlimit.
+`/api/archive/observers` listet die öffentlichen Observer mit ID.
+`/api/archive/receptions/{id}/map` liefert die öffentliche Einzelkarte.
+
+Neue Empfänge
 sind nach dem nächsten Commit suchbar. Namen und Texte werden in ihrem Zustand zum
 Empfang gespeichert; spätere Namensänderungen verändern alte Einträge nicht.
 Die Suche durchsucht auch entschlüsselte Kanaltexte, die in der Datenbank im

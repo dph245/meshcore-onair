@@ -142,6 +142,11 @@ class MobileArchiveTests(unittest.TestCase):
         self.assertFalse(result['limited'])
         paths = result['paths']
         self.assertEqual([path['id'] for path in paths], [*ids[:5], ids[8]])
+        single = self.archive.reception_map(ids[2])
+        self.assertEqual(len(single['paths']), 1)
+        self.assertEqual(single['paths'][0]['hops'][1:-1], ['unknown', 'ambiguous', 'missing_position'])
+        self.assertNotIn('Intern', json.dumps(single))
+        self.assertTrue(single['points'][0]['approximate'])
         original = result['points'][paths[0]['hops'][0]]
         moved = result['points'][paths[1]['hops'][0]]
         self.assertEqual((original['lat'], original['approximate'], moved['lat'], moved['approximate']),

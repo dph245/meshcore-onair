@@ -34,6 +34,17 @@ class RepeaterHistoryTests(unittest.TestCase):
         with self.archive.connect() as db:
             self.archive._write(db, items)
 
+    def test_case_variants_share_signal_range_and_sampling_bucket(self):
+        self.write([reception(NOW - 10 + i, EAST if i % 2 else EAST.upper(), -90 + i, 1)
+                    for i in range(8)])
+        signals = self.archive.repeaters(hours=0)['items'][0]['observers']
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]['origin_id'], EAST.upper())
+        self.assertEqual([signals[0][field] for field in ('min_rssi', 'max_rssi', 'rssi')], [-90, -83, -83])
+        history = self.archive.repeater_history('aabb', hours=0, limit=4)
+        self.assertEqual(history['total'], 8)
+        self.assertEqual([row['rssi'] for row in history['items']], [-90, -83])
+
     def test_same_hash_and_timestamp_keep_every_reception_and_its_values(self):
         at = NOW - 3600
         old = reception(at - 0.25, EAST, -120, -15)

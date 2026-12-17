@@ -1,3 +1,6 @@
+function observerDisplayId(value) {
+  return /^[a-f0-9]{64}$/i.test(value) ? value.toUpperCase() : value;
+}
 function observerLabel(packet, compact = false) {
   if (!packet.origin_id) return packet.origin ? `${packet.origin} (ohne Observer-ID)` : 'Unzugeordnet (ohne Observer-ID)';
   const identity = compact ? packet.origin_id.slice(0, 6) : packet.origin_id;

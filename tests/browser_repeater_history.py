@@ -43,6 +43,11 @@ def main():
                         observers=[['abcdef-east', 'Gleich'], ['abcdef-west', 'Gleich'], [None, None]],
                         total=len(points), sampled=False, valid_for=None))
                     return
+                if identity == '0018':
+                    route.fulfill(json=dict(points=[[NOW - 20, -91, 0], [NOW, -73, 1]],
+                        observers=[['ab' * 32, 'Alt'], ['AB' * 32, 'Neu']],
+                        total=2, sampled=False, has_more=False, valid_for=3600))
+                    return
                 offset = 100 if hours == '1' else 0
                 route.fulfill(json=dict(points=[[NOW - 20 - offset, -91, 0], [NOW - offset, -73, 1]],
                     observers=[['abcdef-east', 'East'], ['abcdef-west', 'West']],
@@ -74,6 +79,11 @@ def main():
         rows.last.scroll_into_view_if_needed()
         expect(rows.last.locator('.repeater-chart')).to_be_visible()
         assert ('0018', '24') in requests
+        mixed = rows.last.locator('.repeater-observer-filter')
+        expect(mixed.locator('option')).to_have_count(2)
+        mixed.select_option(label='Neu [' + 'AB' * 32 + ']')
+        expect(rows.last.locator('.repeater-chart circle')).to_have_count(2)
+        expect(rows.last.locator('.repeater-chart path')).to_have_count(1)
         page.get_by_role('button', name='Repeater 01', exact=True).tap()
         expect(page.locator('.repeater-entry:visible')).to_have_count(1)
         page.evaluate("window.saved = document.querySelector('.repeater-chart')")

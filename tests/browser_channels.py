@@ -78,7 +78,7 @@ def exercise(browser, worker, width, height, scheme, archive):
     page.screenshot(path=OUTPUT / f'{width}-{scheme}.png')
     for index in (0, 1):
         page.locator('#ch-analysis .ch-head button').nth(index).click()
-        expect(page.locator('dialog')).to_be_visible()
+        expect(page.locator('#panel-channels dialog')).to_be_visible()
         if index:
             label = page.locator('dialog .topology-station.repeater text').filter(has_text='Nord-Repeater')
             expect(label).to_have_text('Nord-Repeater')
@@ -102,7 +102,7 @@ def exercise(browser, worker, width, height, scheme, archive):
         page.locator('dialog .propagation-path').first.click()
         expect(page.locator('dialog .propagation-path').first).to_have_attribute('aria-pressed', 'true')
         page.locator('dialog .ch-head button').click()
-        expect(page.locator('dialog')).to_be_hidden()
+        expect(page.locator('#panel-channels dialog')).to_be_hidden()
     expect(page.locator('.topology-station.repeater text').filter(has_text='Nord-Repea…')).to_have_count(1)
     single = page.locator('.topology-station.repeater').filter(has_text='Süd-Repeater')
     single.locator('circle').click()
@@ -145,9 +145,9 @@ def exercise(browser, worker, width, height, scheme, archive):
     expect(page).to_have_url(URL + '/channels/Public')
     expect(page.locator('#message-55')).to_be_attached()
     page.locator('#ch-analysis .ch-head button').last.click()
-    expect(page.locator('dialog')).to_be_visible()
+    expect(page.locator('#panel-channels dialog')).to_be_visible()
     page.go_back()
-    expect(page.locator('dialog')).to_be_hidden()
+    expect(page.locator('#panel-channels dialog')).to_be_hidden()
     expect(page.locator('#ch-title')).to_have_text('#Leer Süd')
     assert not errors, errors
     page.close()
