@@ -39,6 +39,10 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
   von Live mit lokalem Empfangsdatum und Uhrzeit. Jede Karte steht für einen
   einzelnen Empfang. Die Details öffnen über der Liste und erhalten die
   Leseposition.
+- „Mehr“ öffnet auch Repeater, Observer und Netzwerkstatus. Repeater und
+  Observer nutzen durchsuchbare, aufklappbare Karten mit umbrechenden IDs.
+  Die Statusansicht stellt Zahlen rechts neben die Beschriftung.
+  Das gemeinsame Skript lädt erst beim ersten Aufruf einer dieser Ansichten.
 - Neue Ansichten erhalten eine explizite Serverroute und müssen bei direktem
   Aufruf und Neuladen funktionieren. Ausstehende Abrufe beim Ansichtswechsel
   abbrechen. Verdeckte Ansichten dürfen den sichtbaren Inhalt nicht ersetzen.
@@ -82,6 +86,7 @@ PYTHONPATH=. .venv/bin/python tests/browser_mobile_map.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_mesh.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_search.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_pwa.py
+PYTHONPATH=. .venv/bin/python tests/browser_mobile_network.py
 ```
 
 

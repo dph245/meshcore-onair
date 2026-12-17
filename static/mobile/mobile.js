@@ -858,6 +858,10 @@
     render(channel, message);
   }
 
+  const networkPages = new Map([
+    ['repeaters', 'Repeater'], ['observers', 'Observer'], ['network', 'Netzwerkstatus'],
+  ]);
+
   function render(channel = null, message = null, restore = null, propagation = false) {
     const previous = current;
     const mapToken = propagation && previous?.detail?.liveCursor;
@@ -882,11 +886,14 @@
       : channels?.some(name => hasUnseen(name, activity.get(name)));
     cancelSync();
     newMessages.hidden = true;
-    view.menu = ['/mobile/more', '/mobile/settings', '/mobile/archive'].includes(location.pathname);
+    const section = location.pathname.slice('/mobile/'.length);
+    const network = networkPages.get(section);
+    view.menu = Boolean(network) || ['/mobile/more', '/mobile/settings', '/mobile/archive'].includes(location.pathname);
     const live = location.pathname === '/mobile/live';
     view.mesh = location.pathname === '/mobile/meshlive';
     // Each delta consumer needs its own initial snapshot, including Live ↔ Mesh.
-    if (previous && (Boolean(previous.live || previous.mesh) !== (live || view.mesh) || previous.mesh !== view.mesh)) {
+    view.deltaPage = live || view.mesh || (network && section !== 'repeaters') ? section : null;
+    if (previous && previous.deltaPage !== view.deltaPage) {
       disconnect('Verbinden …');
       reconnectDelay = 1000;
       queueMicrotask(connect);
@@ -918,7 +925,20 @@
     if (view.menu) {
       channelsTab.removeAttribute('aria-current');
       moreTab.setAttribute('aria-current', location.pathname === '/mobile/more' ? 'page' : 'location');
-      if (location.pathname === '/mobile/archive') {
+      if (network) {
+        brand.hidden = true;
+        back.hidden = title.hidden = false;
+        title.textContent = network;
+        const start = () => {
+          const monitor = mobileNetwork(section, screen, view.controller.signal, node, action);
+          if (view.deltaPage) {
+            view.live = monitor;
+            connect();
+          }
+        };
+        if (typeof mobileNetwork === 'function') start();
+        else loadFeature(view, ['mobile/network'], start);
+      } else if (location.pathname === '/mobile/archive') {
         brand.hidden = true;
         back.hidden = title.hidden = false;
         title.textContent = 'Archiv';
@@ -1213,7 +1233,7 @@
   }
 
   function connect() {
-    if ((current.mesh && !current.live) || socket || document.hidden || !pageActive || !navigator.onLine) return;
+    if ((current.deltaPage && !current.live) || socket || document.hidden || !pageActive || !navigator.onLine) return;
     clearTimeout(reconnectTimer);
     setConnection('Verbinden …');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1324,6 +1344,7 @@
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
       panel.append(action('Archiv', () => openSection('archive'), 'menu-archive'),
+        ...Array.from(networkPages, ([key, label]) => action(label, () => openSection(key), 'menu-network')),
         action('Einstellungen', () => openSection('settings'), 'menu-link'), installBox);
       installStatus();
     }

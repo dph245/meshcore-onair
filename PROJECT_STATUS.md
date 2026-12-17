@@ -2,6 +2,24 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 15 – Mobile Erweiterungen
+
+Stand 17.12.2026. „Mehr“ führt zur mobilen Netzübersicht
+mit Repeatern, Observern und Netzwerkstatus. Die Repeater-Karten nutzen
+`/api/repeaters`. Die beiden anderen Ansichten verwenden den vorhandenen
+Delta-WebSocket mit neuem Snapshot beim Wechsel. Kein Schemawechsel und
+kein zusätzlicher MQTT-Subscriber.
+
+324 Python-Tests und alle acht mobilen Chromium-Skripte bestanden.
+[Der neue Touch-Test](tests/browser_mobile_network.py) verwendet lokale
+ASGI-Routen und simulierte Empfangs- und WebSocket-Daten. Er prüft beide
+Themes bei 320, 360, 393 und 430 px, darunter 360 × 480 px, lange IDs,
+gleichnamige Observer, Profilübernahme und Snapshot-Ersatz, Fehler und
+Wiederholung, Überlauf sowie Abrufabbruch bei simulierter Unsichtbarkeit
+und beim Ansichtswechsel. Die SQLite-ResourceWarnings der Admin-Historie
+bleiben offen. Sprint 9 läuft parallel weiter. Keine Messung am
+Produktivarchiv, auf Smartphones oder über reale HF.
+
 ## Sprint 14 – Netzwerk-Dashboard
 
 Stand 17.12.2026. Der neue Desktop-Tab `/dashboard` zeigt archivierte

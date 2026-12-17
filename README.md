@@ -218,6 +218,27 @@ ist eine Verbindung erforderlich. Beim Deployment müssen der Proxy und die
 HTTPS-Konfiguration auch `/mobile/manifest.webmanifest`, `/mobile/worker.js`
 und den Antwortheader `Service-Worker-Allowed: /mobile` durchlassen.
 
+**Netzübersicht auf dem Smartphone** unter „Mehr“
+
+- **Repeater** (`/mobile/repeaters`) zeigt Stationen mit Empfang in den letzten
+  acht Stunden. Nach Name, Schlüssel oder Präfix suchen und eine Zeile antippen,
+  um Gesamtzähler, RSSI-Spanne und die letzten Werte je Observer zu sehen.
+  Der Gesamtzähler umfasst auch ältere Empfänge. Kurze Präfixe bleiben als
+  solche erkennbar. Beim Öffnen und bei Rückkehr in den Vordergrund lädt die
+  Ansicht den aktuellen Stand.
+- **Observer** (`/mobile/observers`) zeigt Kontakte der letzten 24 Stunden.
+  Unter 15 Minuten gilt ein Kontakt als aktiv. Antippen zeigt die vollständige
+  ID, Kontaktzeit und, soweit gemeldet, Profilzeit und Noise Floor mit
+  getrennter Quell- und Empfangszeit. Die Suche berücksichtigt die ganze ID.
+  Die [Profilregeln](docs/observer-radio.md) gelten auch hier.
+- **Netzwerkstatus** (`/mobile/network`) zeigt MQTT-Verbindung, Observer-Zahlen,
+  Empfangs- und Archivzähler sowie Verluste im Dienst. Diese Zähler erlauben
+  keine Aussage über Paketverluste auf der Funkstrecke.
+
+Observer und Netzwerkstatus verwenden den Live-WebSocket mit Paketdaten.
+Die Anzeige aktualisiert sich alle zwei Sekunden ohne weitere HTTP-Abfragen.
+Beim Ausblenden trennt die App den WebSocket.
+
 **Mobiles Archiv** unter „Mehr → Archiv“ oder `/mobile/archive` durchsucht
 einzelne Empfänge. „Suchen“ ohne Eingabe zeigt die neuesten Empfänge.
 Mit einem Suchbegriff lassen sich Text, Node, Hop oder Hash finden. Unter

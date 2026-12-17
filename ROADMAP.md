@@ -21,7 +21,7 @@ Die Software für Sprint 1 bis 8 ist umgesetzt. Offen ist der Praxistest auf
 physischen Geräten, insbesondere Installation, Akku- und Datenverbrauch.
 
 Die mobilen Pfade unter `/mobile/` sind `channels`, `live`, `map`,
-`meshlive`, `archive`, `more` und `settings`. Die Hauptnavigation bietet Kanäle,
+`meshlive`, `archive`, `repeaters`, `observers`, `network`, `more` und `settings`. Die Hauptnavigation bietet Kanäle,
 Live, Karte, Mesh und Mehr. Weitere Desktop-Analysen werden bei konkretem Bedarf
 für Smartphones konzipiert.
 
@@ -29,8 +29,8 @@ Der jeweilige Umsetzungs- und Teststand steht in [PROJECT_STATUS.md](PROJECT_STA
 
 ## Sprints 9 bis 16
 
-Stand 17.12.2026 sind die Sprints 10 bis 13 abgeschlossen. Sprint 14 läuft
-parallel zu den mobilen Praxistests aus Sprint 9. Sprints 15 und 16 sind geplant.
+Stand 17.12.2026 ist die Software für Sprints 10 bis 15 umgesetzt. Die mobilen
+Praxistests aus Sprint 9 laufen parallel weiter. Sprint 16 ist geplant.
 
 | Sprint | Ziel | Umfang |
 | --- | --- | --- |

@@ -552,6 +552,9 @@ def mobile_manifest():
                     media_type='application/manifest+json', headers={'Cache-Control': 'no-cache'})
 
 
+@app.get("/mobile/repeaters", include_in_schema=False)
+@app.get("/mobile/observers", include_in_schema=False)
+@app.get("/mobile/network", include_in_schema=False)
 @app.get("/mobile/archive", include_in_schema=False)
 @app.get("/mobile/meshlive", include_in_schema=False)
 @app.get("/mobile/map", include_in_schema=False)

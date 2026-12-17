@@ -793,3 +793,25 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .bottom-bar { padding-top:0; padding-bottom:env(safe-area-inset-bottom); }
   .bottom-bar button { min-height:44px; display:flex; align-items:center; justify-content:center; }
 }
+
+.net-panel { padding: 14px; overflow-wrap: anywhere; }
+.net-panel input {
+  width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; font-size: 16px;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 12px;
+}
+.net-panel p { margin: 10px 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.net-card {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 14px;
+  margin: 0 0 10px; padding: 0 14px;
+}
+.net-card summary { cursor: pointer; min-height: 48px; padding: 14px 0; color: var(--accent); }
+.net-card summary strong { color: var(--ink); }
+.net-card summary span {
+  display: inline-block; font-size: 13px; font-weight: 600; background: var(--mint);
+  padding: 3px 8px; border-radius: 12px; margin-left: 6px;
+}
+.net-card summary p { margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.net-card code { display: block; font-size: 13px; user-select: all; }
+dl.net-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding-block: 8px; }
+.net-card dd { margin: 0; text-align: right; font-size: 20px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
+.net-card dt, .net-card dd { padding-block: 7px; }
