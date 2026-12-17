@@ -207,6 +207,7 @@ def exercise(browser, worker, width, height, scheme):
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/live.js',
+                    '/static/meshlive-model.js', '/static/mobile/mesh.js',
                     '/static/mobile/map.js', '/static/map-visibility.js', '/static/mobile/mobile.css',
                     '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',

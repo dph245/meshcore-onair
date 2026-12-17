@@ -1,6 +1,6 @@
 const visibilitySource = await Deno.readTextFile('static/map-visibility.js');
-const source = visibilitySource + '\n' + await Deno.readTextFile('static/meshlive.js');
-const {MeshLiveReplay, MeshLiveModel, meshLivePhase} = new Function(source.slice(0, source.indexOf('window.MeshLive =')) +
+const source = visibilitySource + '\n' + await Deno.readTextFile('static/meshlive-model.js');
+const {MeshLiveReplay, MeshLiveModel, meshLivePhase} = new Function(source +
   '; return {MeshLiveReplay, MeshLiveModel, meshLivePhase};')();
 const assert = (ok, message) => { if (!ok) throw Error(message); };
 const start = 1700000000, end = start + 600;

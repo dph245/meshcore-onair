@@ -164,6 +164,11 @@ def main():
         paths = ('static/app.js', 'static/meshlive-effects.js', 'static/meshlive.js')
         sources = [subprocess.check_output(['git', 'show', f'{args.ref}:{path}'], cwd=ROOT, text=True)
                    if args.ref else (ROOT / path).read_text() for path in paths]
+        if "class MeshLiveModel" not in sources[2]:
+            model = 'static/meshlive-model.js'
+            shared = (subprocess.check_output(['git', 'show', f'{args.ref}:{model}'], cwd=ROOT, text=True)
+                      if args.ref else (ROOT / model).read_text())
+            sources[2] = shared + '\n' + sources[2]
         frontend_sources.write_text(json.dumps(sources))
         with trace.open('wb') as out:
             result = run_server(web, args.ref is None, args, out)

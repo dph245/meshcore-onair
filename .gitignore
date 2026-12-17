@@ -93,3 +93,4 @@ tests/*
 !tests/browser_mobile_live.py
 !tests/browser_mobile_packets.py
 !tests/browser_mobile_map.py
+!tests/browser_mobile_mesh.py

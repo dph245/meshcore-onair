@@ -145,6 +145,7 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             set(re.findall(rb'(?:src|href)="(/static/[^?"]+)', mobile_body)),
             {b'/static/mobile/mobile.css', b'/static/mobile/mobile.js', b'/static/mobile/live.js',
+             b'/static/meshlive-model.js', b'/static/mobile/mesh.js',
              b'/static/mobile/map.js', b'/static/map-visibility.js',
              b'/static/vendor/leaflet/leaflet.css', b'/static/vendor/leaflet/leaflet.js'},
         )

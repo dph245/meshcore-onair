@@ -1,8 +1,8 @@
 // Pure event/model tests: no server, MQTT, timers or browser needed.
 const visibilitySource = await Deno.readTextFile('static/map-visibility.js');
-const source = visibilitySource + '\n' + await Deno.readTextFile('static/meshlive.js');
+const source = visibilitySource + '\n' + await Deno.readTextFile('static/meshlive-model.js');
 const {MeshLiveModel, meshLivePhase, MESH_LIVE} = new Function(
-  source.slice(0, source.indexOf('window.MeshLive =')) + '\nreturn {MeshLiveModel, meshLivePhase, MESH_LIVE};')();
+  source + '\nreturn {MeshLiveModel, meshLivePhase, MESH_LIVE};')();
 const assert = (ok, message) => { if (!ok) throw Error(message); };
 const now = Date.now(), seconds = now / 1000;
 const key = prefix => prefix.padEnd(64, '0');

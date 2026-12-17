@@ -4,6 +4,7 @@
   const brand = document.querySelector('#brand');
   const back = document.querySelector('#back');
   const channelsTab = document.querySelector('#channels-tab');
+  const meshTab = document.querySelector('#mesh-tab');
   const mapTab = document.querySelector('#map-tab');
   const liveTab = document.querySelector('#live-tab');
   const moreTab = document.querySelector('#more-tab');
@@ -852,22 +853,26 @@
     newMessages.hidden = true;
     view.menu = location.pathname === '/mobile/more' || location.pathname === '/mobile/settings';
     const live = location.pathname === '/mobile/live';
-    if (previous && Boolean(previous.live) !== live) {
+    view.mesh = location.pathname === '/mobile/meshlive';
+    // Each delta consumer needs its own initial snapshot, including Live ↔ Mesh.
+    if (previous && (Boolean(previous.live) !== (live || view.mesh) || previous.mesh !== view.mesh)) {
       disconnect('Verbinden …');
       reconnectDelay = 1000;
       queueMicrotask(connect);
     }
+    meshTab.removeAttribute('aria-current');
     mapTab.removeAttribute('aria-current');
     liveTab.removeAttribute('aria-current');
     moreTab.removeAttribute('aria-current');
     view.networkMap = location.pathname === '/mobile/map';
-    if (live || view.networkMap) {
+    if (live || view.networkMap || view.mesh) {
       channelsTab.removeAttribute('aria-current');
-      (live ? liveTab : mapTab).setAttribute('aria-current', 'page');
+      (view.mesh ? meshTab : live ? liveTab : mapTab).setAttribute('aria-current', 'page');
       back.hidden = brand.hidden = true;
       title.hidden = false;
-      title.textContent = live ? 'Live' : 'Karte';
+      title.textContent = view.mesh ? 'Mesh Live' : live ? 'Live' : 'Karte';
       if (live) view.live = mobilePacketMonitor(screen, view.controller.signal, node, action);
+      else if (view.mesh) view.live = mobileMesh(screen, view.controller.signal, node, action, loadLeaflet);
       else mobileNetworkMap(screen, view.controller.signal, node, action, loadLeaflet);
       return;
     }
@@ -1182,6 +1187,7 @@
   }
 
   function disconnect(label) {
+    current?.live?.suspend?.();
     clearTimeout(reconnectTimer);
     clearTimeout(handshakeTimer);
     const stream = socket;
@@ -1236,7 +1242,7 @@
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
       panel.append(action('Einstellungen', () => openSection('settings'), 'menu-link'),
-        node('p', '', 'Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
+        node('p', '', 'Die mobile Archivrecherche ist für eine kommende Version geplant.'));
     }
     screen.replaceChildren(panel);
     screen.scrollTop = 0;
@@ -1253,6 +1259,7 @@
   applyTheme();
   systemTheme.addEventListener('change', applyTheme);
   history.scrollRestoration = 'manual';
+  meshTab.addEventListener('click', () => openSection('meshlive'));
   mapTab.addEventListener('click', () => openSection('map'));
   liveTab.addEventListener('click', () => openSection('live'));
   moreTab.addEventListener('click', () => {

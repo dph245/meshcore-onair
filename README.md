@@ -196,7 +196,23 @@ Unbekannte Kanäle liefern HTTP 404.
 **OnAir Mobile** öffnet unter `/mobile` oder `/mobile/channels` die Kanalliste.
 Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
-Geräteeinstellung setzen. Mesh Live folgt in Sprint 5. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+Geräteeinstellung setzen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+
+**Mobile Mesh Live** (`/mobile/meshlive`) zeigt neue Empfänge auf der Karte.
+Durchgezogene Linien führen vom letzten zuordenbaren Sender zum Observer.
+Gestrichelte Linien verbinden aufeinanderfolgende Hops im Flood-Pfad.
+Die Animation veranschaulicht die Richtung. Sie misst weder die Laufzeit
+noch die aktuelle Erreichbarkeit. Antippen einer Strecke öffnet den
+zugehörigen Empfang. „Pakete“ zeigt bis zu 30 neue Empfänge, auch solche
+ohne darstellbare Strecke. Die Zahl „aktiv“ zählt animierte Strecken.
+
+„Alle“ passt den Ausschnitt an die Nodes an. Unter „Anzeige“ lassen sich
+beide Linienarten und der Sparmodus umschalten. Er reduziert Bildrate und
+Zeichenauflösung, der Paketstrom bleibt gleich. Bei „Pause“ läuft der
+Empfang weiter, die Animation und die Paketliste pausieren. Während ein
+Dialog geöffnet ist, pausieren die Animationen. Nach dem Wechsel in den
+Hintergrund oder einem Verbindungsabbruch beginnt die Anzeige mit neuen
+Empfängen, ohne frühere Ereignisse nachzuspielen.
 
 **Mobile Karte** (`/mobile/map`) lädt beim Öffnen die öffentlichen Standorte.
 „Neu laden“ aktualisiert die Daten, „Alle“ zeigt alle gefilterten Positionen.
@@ -221,7 +237,7 @@ Der Typfilter gilt für die jüngste Meldung, die Textsuche durchsucht auch
 
 Beim Scrollen bleibt die Liste stehen. „Neue Empfänge ↑“ springt zum aktuellen
 Stand. „Pause“ friert die Anzeige ein, der Empfang läuft weiter. „Fortsetzen“
-zeigt den neuesten Stand. Nur die aktive Live-Ansicht bezieht den Paketstrom
+zeigt den neuesten Stand. Live und Mesh Live beziehen bei geöffneter Ansicht den Paketstrom
 über `/ws?stream=delta`. Die Kanäle nutzen weiterhin `/ws?stream=signal`.
 Beim Wechsel in den Hintergrund trennt die App die Verbindung.
 
@@ -1129,7 +1145,7 @@ Hop-Zeitmessungen. Alle Spuren haben dieselbe Farbe. Ein Lichtpunkt bewegt sich
 Funkverbindungslinien. Der Livebetrieb spielt keine historischen Ereignisse nach;
 der zusätzliche Replay-Modus wird ausdrücklich gestartet (siehe unten).
 
-Die Konstanten stehen am Anfang von `static/meshlive.js`:
+Die Konstanten stehen am Anfang von `static/meshlive-model.js`:
 
 | Konstante | Standard | Bedeutung |
 | --- | ---: | --- |

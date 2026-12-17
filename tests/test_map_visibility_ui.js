@@ -1,8 +1,8 @@
 const source = await Deno.readTextFile('static/map-visibility.js');
-const mesh = await Deno.readTextFile('static/meshlive.js');
+const mesh = await Deno.readTextFile('static/meshlive-model.js');
 const trace = await Deno.readTextFile('static/trace-map.js');
 const {RepeaterMapVisibility, MeshLiveModel, MeshLiveReplay, traceMapSnrSegments, repeaterMapVisibility} =
-  new Function(source + '\n' + mesh.split('window.MeshLive =')[0] + '\n' +
+  new Function(source + '\n' + mesh + '\n' +
     trace.split('// Historical observations')[0] +
     '; return {RepeaterMapVisibility, MeshLiveModel, MeshLiveReplay, traceMapSnrSegments, repeaterMapVisibility};')();
 const assert = (ok, message) => { if (!ok) throw Error(message); };

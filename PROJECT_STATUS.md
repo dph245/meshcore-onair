@@ -2,6 +2,30 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 5 – Mobile Mesh Live
+
+Stand 17.12.2026. [Mesh Live](static/mobile/mesh.js) unter `/mobile/meshlive`
+verwendet das unverändert ausgelagerte [Desktop-Modell](static/meshlive-model.js).
+Der aktive Bereich nutzt den bestehenden Delta-Stream und die öffentliche
+MeshLive-Kartenabfrage. Keine Änderung an MQTT, Archivschema oder Datenformat.
+Bedienung und Grenzen stehen in der [README](README.md).
+
+319 Python-Tests, vier Deno-Modelltests, Desktop-MeshLive und fünf mobile
+Chromium-Skripte bestanden. Der [Mesh-Test](tests/browser_mobile_mesh.py)
+prüfte 320, 393 und 430 px in beiden Themes mit temporärem SQLite-Archiv,
+lokalen Testkacheln und simulierten WebSocket-Nachrichten. Geprüft wurden
+auch Antippen der Strecke, Filter, Pause, Hintergrund, Snapshot, Wechsel
+der öffentlichen Sichtbarkeit und Navigation zwischen Live und Mesh.
+
+In den ersten 700 ms zeichnete Chromium im Test 23 Bilder, im Sparmodus 8.
+Das ist keine Messung des Akkuverbrauchs. Zur Einordnung des Datenvolumens
+ergaben 500 verschiedene synthetische Gruppen mit je einem Empfang aus
+`browser_meshlive.packet` über `PacketStore` einen Snapshot von 699 578 Byte.
+Die 500 separaten Deltas umfassten zusammen 361 952 Byte. Unkomprimiertes
+UTF-8-JSON mit leerem Status und leerem Rohtext, ohne Kacheln oder
+Transportaufwand. Keine Hochrechnung auf den Produktivbetrieb. Gerätetest
+mit echtem Broker und Mobilfunk steht aus.
+
 ## Sprint 4 – Mobile Netzkarte
 
 Stand 17.12.2026. [Karte](static/mobile/map.js) unter `/mobile/map` mit
