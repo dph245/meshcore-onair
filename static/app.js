@@ -687,17 +687,106 @@ async function loadArchiveStats() {
 
 document.addEventListener('visibilitychange', loadArchiveStats);
 
+const archiveDetail = document.getElementById('archive-detail');
+const archiveChannels = document.getElementById('archive-channels');
+const archiveTimes = archiveForm.querySelectorAll('[data-hours]');
+const {since, until} = archiveForm.elements;
+let archiveHours = 0;
+
+archiveForm.elements.channel.addEventListener('focus', async () => {
+  if (archiveChannels.children.length) return;
+  try {
+    const response = await fetch('/api/channels');
+    if (response.ok) archiveChannels.replaceChildren(...(await response.json()).channels.map(name => new Option(name, name)));
+  } catch { /* Free entry remains available offline. */ }
+});
+
+function setArchiveHours(hours) {
+  archiveHours = hours;
+  for (const button of archiveTimes) button.setAttribute('aria-pressed', Number(button.dataset.hours) === hours);
+  until.setCustomValidity('');
+}
+for (const button of archiveTimes) button.onclick = () => {
+  since.value = until.value = '';
+  setArchiveHours(Number(button.dataset.hours) === archiveHours ? 0 : Number(button.dataset.hours));
+};
+since.oninput = until.oninput = archiveForm.onreset = () => setArchiveHours(0);
+setArchiveHours(0);
+
+function showArchiveReception(entry, item, content) {
+  archiveResults.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  entry.setAttribute('aria-pressed', 'true');
+  const p = item.packet, d = p.decoded;
+  const heading = text('h3', d.payload_name + (d.group_channel ? ' · ' + d.group_channel : ''));
+  const facts = document.createElement('dl');
+  for (const [label, value] of [
+    ['Empfang', new Date(p.received_at).toLocaleString()], ['Observer', observerLabel(p)],
+    ['RSSI', measurement(p.rssi, 'dBm')], ['SNR', snrMeasurement(p.snr)],
+    ['Scope', scopeLabel(d)], ['Letzter Hop', receptionLastHop(p)], ['Hash', p.observer_hash],
+  ]) {
+    const field = document.createElement('dd');
+    field.append(value ?? '—');
+    facts.append(text('dt', label), field);
+  }
+  archiveDetail.replaceChildren(heading, text('div', content, 'archive-content'), facts, receptionPath(p));
+  for (const [role, token] of Object.entries(d.ambiguous_peer_addresses || {})) {
+    archiveDetail.append(text('p', (role === 'sender' ? 'Sender' : 'Ziel') + ' ' + token + ' · mehrdeutig', 'archive-warning'));
+  }
+  appendPayloadDetails(archiveDetail, d);
+  const raw = document.createElement('details');
+  raw.append(text('summary', 'Rohdaten · JSON'), text('pre', JSON.stringify(p, null, 2)));
+  archiveDetail.append(raw);
+  archiveDetail.hidden = false;
+  archiveDetail.scrollTop = 0;
+}
+
+function appendArchiveReception(item) {
+  const p = item.packet, d = p.decoded;
+  const content = d.payload_name === 'GRP_TXT'
+    ? (d.group_text ?? d.group_text_status ?? 'Nicht entschlüsselbar')
+    : (d.advert?.name || d.advert_status || d.payload_summary || '');
+  const entry = text('button', '', 'archive-entry');
+  entry.type = 'button';
+  entry.setAttribute('aria-controls', 'archive-detail');
+  entry.setAttribute('aria-pressed', 'false');
+  const top = text('span', new Date(p.received_at).toLocaleString());
+  top.append(text('strong', d.payload_name), text('span', d.group_channel || ''));
+  const bottom = text('span', '');
+  const count = d.hops?.length;
+  const route = d.payload_type === 9 || count == null ? '' :
+    count + (count === 1 ? ' Hop' : ' Hops') + ([2, 3].includes(d.route_type) ? ' ausstehend' : '');
+  bottom.append(text('span', observerLabel(p, true)), text('span', route), snrMeasurement(p.snr));
+  entry.append(top, text('span', content || '—'), bottom);
+  entry.onclick = () => {
+    showArchiveReception(entry, item, content);
+    if (archiveDetail.getBoundingClientRect().top >= archiveResults.parentElement.getBoundingClientRect().bottom) {
+      archiveDetail.scrollIntoView({block: 'start'});
+      archiveDetail.focus({preventScroll: true});
+    }
+  };
+  archiveResults.append(entry);
+  if (archiveResults.children.length === 1) showArchiveReception(entry, item, content);
+}
+
 let archiveQuery = new URLSearchParams(), archiveBefore = null, archiveLoading = false;
 async function searchArchive(more = false) {
   if (archiveLoading) return;
   archiveLoading = true;
   archiveMore.disabled = true;
-  archiveForm.querySelector('button').disabled = true;
+  archiveForm.querySelector('[type=submit]').disabled = true;
   if (!more) {
     archiveQuery = new URLSearchParams();
     for (const [key, value] of new FormData(archiveForm)) {
       if (value) archiveQuery.set(key, key === 'since' || key === 'until' ? String(new Date(value).getTime() / 1000) : key === 'kind' ? value.toUpperCase() : value);
     }
+    if (archiveHours) {
+      const now = Date.now() / 1000;
+      archiveQuery.set('since', now - archiveHours * 3600);
+      archiveQuery.set('until', now);
+    }
+    archiveDetail.hidden = true;
+    archiveDetail.replaceChildren();
+    archiveResults.parentElement.scrollTop = 0;
     archiveBefore = null;
     archiveMore.hidden = true;
     archiveResults.replaceChildren();
@@ -709,31 +798,28 @@ async function searchArchive(more = false) {
     const response = await fetch(`/api/archive?${query}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
-    for (const item of result.items) {
-      const p = item.packet, d = p.decoded, a = d.advert;
-      const entry = text('details', '', 'reception');
-      const content = d.payload_name === 'GRP_TXT'
-        ? (d.group_text ?? d.group_text_status ?? 'Nicht entschlüsselbar')
-        : ((a && a.name) || d.advert_status || d.payload_summary || '');
-      entry.append(text('summary', `${new Date(p.received_at).toLocaleString()} · ${d.payload_name} · ${d.group_channel || ''} · Scope: ${scopeLabel(d)} · ${content} · ${receptionLastHop(p)}`));
-      entry.append(text('div', `Pfad: ${p.path} · RSSI: ${measurement(p.rssi, 'dBm')} · SNR: ${measurement(p.snr, 'dB')} · Hash: ${p.observer_hash || '—'}`));
-      entry.append(text('div', `Observer: ${observerLabel(p)}`));
-      appendPayloadDetails(entry, d);
-      entry.append(text('pre', JSON.stringify(p, null, 2)));
-      archiveResults.append(entry);
-    }
+    for (const item of result.items) appendArchiveReception(item);
     archiveBefore = result.next_before;
     archiveMore.hidden = archiveBefore == null;
-    archiveStatus.textContent = `${archiveResults.children.length} Empfänge geladen${archiveBefore == null ? ' · Ende der Treffer' : ''}`;
+    archiveStatus.textContent = !archiveResults.children.length ? 'Keine Empfänge gefunden. Filter oder Zeitraum ändern.' :
+      `${archiveResults.children.length} Empfänge geladen${archiveBefore == null ? ' · Ende der Treffer' : ''}`;
   } catch (error) {
     archiveStatus.textContent = `Archiv konnte nicht geladen werden: ${error.message}. Bitte erneut versuchen.`;
   } finally {
     archiveLoading = false;
     archiveMore.disabled = false;
-    archiveForm.querySelector('button').disabled = false;
+    archiveForm.querySelector('[type=submit]').disabled = false;
   }
 }
-archiveForm.onsubmit = event => { event.preventDefault(); searchArchive(); };
+archiveForm.onsubmit = event => {
+  event.preventDefault();
+  if (since.value && until.value && since.value > until.value) {
+    until.setCustomValidity('Das Ende muss nach dem Beginn liegen.');
+    until.reportValidity();
+    return;
+  }
+  searchArchive();
+};
 archiveMore.onclick = () => searchArchive(true);
 
 const nodesForm = document.getElementById('nodes-search');

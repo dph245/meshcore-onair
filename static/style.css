@@ -1205,3 +1205,71 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   #panel-repeaters .noise-scroll:not(:empty) { display: flex; flex-direction: column-reverse; }
   #panel-repeaters .repeater-chart { width: min(100%, 740px); min-width: 0; }
 }
+
+/* Desktop archive */
+.archive-heading, .archive-time, .archive-time [role=group] {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.archive-heading { justify-content:space-between; margin-bottom:12px }
+.archive-heading h2 { font-size:19px; margin:0 }
+.archive-heading .archive-stats { margin:0; border:0; background:none; padding:0 }
+.archive-heading dd { margin:0; font-size:15px }
+#archive-search {
+  display:grid; grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) auto;
+  background:var(--ui-surface); border:1px solid var(--ui-rule); padding:12px; border-radius:var(--ui-radius);
+}
+#archive-search input { width:100%; min-width:0; max-width:100%; box-sizing:border-box }
+#archive-search label, #archive-status, #archive-detail dt { color:var(--ui-muted) }
+.archive-time { grid-column:1/-1 }
+.archive-time label { flex-direction:row; align-items:center; white-space:nowrap; min-width:0 }
+#archive-search .archive-time input { width:auto; flex:1 }
+.archive-time [type=reset] { margin-left:auto }
+#archive-search [aria-pressed=true] { color:var(--ui-accent); border-color:currentColor; background:var(--ui-mint) }
+.archive-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:14px }
+.archive-list, #archive-detail {
+  min-width:0; overflow-wrap:anywhere; background:var(--ui-surface); border-radius:var(--ui-radius);
+}
+.archive-entry {
+  display:grid; width:100%; gap:4px; padding:10px 14px; text-align:left; font:inherit;
+  background:transparent; color:var(--ui-ink); border:0; border-bottom:1px solid var(--ui-rule);
+  border-radius:0; cursor:pointer; font-variant-numeric:tabular-nums;
+}
+.archive-entry:hover { background:var(--ui-press) }
+.archive-entry[aria-pressed=true] { background:var(--ui-mint); box-shadow:inset 3px 0 var(--ui-accent) }
+.archive-entry:focus-visible { outline:2px solid var(--ui-accent); outline-offset:-2px }
+.archive-entry > span { min-width:0 }
+.archive-entry > span:nth-child(2) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px }
+.archive-entry > span:is(:first-child,:last-child) {
+  display:flex; align-items:center; gap:10px; color:var(--ui-muted); font-size:12px; flex-wrap:wrap;
+}
+.archive-entry strong { color:var(--ui-accent) }
+.archive-entry > span:last-child > span:first-child { color:var(--ui-observer) }
+.archive-entry .snr-reading { margin-left:auto }
+#archive-more { width:100% }
+#archive-detail { padding:16px; line-height:1.55 }
+#archive-detail h3 { margin:0 0 8px; color:var(--ui-accent) }
+.archive-content { font-size:16px; white-space:pre-wrap }
+#archive-detail dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 16px }
+#archive-detail dd { margin:0 }
+#archive-detail .packet-path, #archive-detail details {
+  border-top:1px solid var(--ui-rule); margin-top:14px; padding-top:12px; margin-bottom:12px;
+}
+#archive-detail .packet-path-chain { margin-top:6px }
+#archive-detail .packet-path-hop { background:var(--ui-path-surface); color:var(--ui-path); max-width:100% }
+#archive-detail pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.archive-warning { color:var(--ui-warning) }
+@media(min-width:951px) and (min-height:650px) {
+  body:has(> main > #panel-archive:not([hidden])) { display:flex; flex-direction:column; height:100dvh }
+  body:has(> main > #panel-archive:not([hidden])) > main { flex:1; min-height:0 }
+  #panel-archive:not([hidden]) { display:flex; flex-direction:column; height:100%; box-sizing:border-box }
+  .archive-workspace { min-height:0; flex:1 }
+  .archive-list, #archive-detail { overflow:auto; scrollbar-gutter:stable }
+}
+@media(max-width:950px) {
+  .archive-workspace { grid-template-columns:minmax(0,1fr) }
+  .archive-list:has(.archive-entry) { max-height:55vh; overflow:auto }
+  #archive-search { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  #archive-search > :is(label:first-child,button) { grid-column:1/-1 }
+  .archive-time label { width:100% }
+  .archive-time [role=group] { gap:3px }
+}

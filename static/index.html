@@ -349,24 +349,55 @@
 <div id="nodes-results"></div>
 <button id="nodes-more" type="button" hidden>Weitere Nodes laden</button>
 </section>
-<section id="panel-archive" class="archive" role="tabpanel" aria-labelledby="tab-archive" tabindex="0" hidden>
-<h2>Archiv</h2>
+<section id="panel-archive" class="archive ui-panel" role="tabpanel" aria-labelledby="tab-archive" tabindex="0" hidden>
+<div class="archive-heading"><h2>Archiv</h2>
 <dl class="archive-stats" aria-label="Archivstatistik">
 <div><dt>Pakete gesamt</dt><dd id="archive-stats-total">—</dd></div>
 <div><dt>Letzte 24 Stunden</dt><dd id="archive-stats-recent">—</dd></div>
 <div><dt>Datenbankgröße</dt><dd id="archive-stats-size">—</dd></div>
 </dl>
+</div>
 <form id="archive-search">
-<label>Suche <input name="q" placeholder="Text, Node, Hop oder Hash" maxlength="200"></label>
-<label>Typ <input name="kind" placeholder="z. B. ADVERT"></label>
-<label>Kanal <input name="channel" placeholder="Kanalname"></label>
-<label>Von <input name="since" type="datetime-local"></label>
-<label>Bis <input name="until" type="datetime-local"></label>
-<button>Suchen</button>
+<label>Suche<input class="ui-control" name="q" placeholder="Text, Node, Hop oder Hash" maxlength="200"></label>
+<label>Pakettyp<input class="ui-control" name="kind" list="archive-types" placeholder="Alle Typen"></label>
+<datalist id="archive-types">
+<option value="REQ"></option>
+<option value="RESPONSE"></option>
+<option value="TEXT_MSG"></option>
+<option value="ACK"></option>
+<option value="ADVERT"></option>
+<option value="GRP_TXT"></option>
+<option value="GRP_DATA"></option>
+<option value="ANON_REQ"></option>
+<option value="PATH"></option>
+<option value="TRACE"></option>
+<option value="MULTIPART"></option>
+<option value="CONTROL"></option>
+<option value="RAW_CUSTOM"></option>
+</datalist>
+<label>Kanal<input class="ui-control" name="channel" list="archive-channels" placeholder="Alle Kanäle"></label>
+<datalist id="archive-channels"></datalist>
+<button type="submit" class="ui-control ui-control-primary">Suchen</button>
+<div class="archive-time">
+<div role="group" aria-label="Letzte Stunden oder Tage">
+<button class="ui-control" type="button" data-hours="1">1 h</button>
+<button class="ui-control" type="button" data-hours="6">6 h</button>
+<button class="ui-control" type="button" data-hours="24">24 h</button>
+<button class="ui-control" type="button" data-hours="168">7 Tage</button>
+</div>
+<label>Von<input class="ui-control" name="since" type="datetime-local"></label>
+<label>Bis<input class="ui-control" name="until" type="datetime-local"></label>
+<button type="reset" class="ui-control">Filter löschen</button>
+</div>
 </form>
 <p id="archive-status" role="status">Gespeicherte Empfänge suchen · Zeitraum in lokaler Zeit</p>
-<div id="archive-results"></div>
-<button id="archive-more" type="button" hidden>Weitere Empfänge laden</button>
+<div class="archive-workspace">
+<div class="archive-list">
+<div id="archive-results" aria-label="Suchergebnisse" role="group"></div>
+<button class="ui-control" id="archive-more" type="button" hidden>Weitere Empfänge laden</button>
+</div>
+<section id="archive-detail" aria-label="Empfangsdetails" tabindex="0" hidden></section>
+</div>
 </section>
 <section id="panel-live" class="ui-panel" role="tabpanel" aria-labelledby="tab-live" tabindex="0">
 <button id="live-filter-toggle" type="button" aria-expanded="false" aria-controls="live-filter-controls">Paketfilter</button>

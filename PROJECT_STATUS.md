@@ -1,5 +1,25 @@
 # Projektstand
 
+[Roadmap für Desktop und Mobile](ROADMAP.md)
+
+## Sprint 1 – Desktop-Archiv
+
+Stand 17.12.2026. Unter `/archive` startet „Suchen“ die Recherche, auch
+ohne Filter. Typ und Kanal erlauben Vorschläge und freie Eingaben. Die
+Schnellwahl bestimmt die letzten 1, 6, 24 oder 168 Stunden zum Suchstart.
+Manuelle Zeitangaben verwenden lokale Zeit. Nachladen behält die ursprüngliche
+Abfrage und Auswahl bei. Die Treffer bleiben einzelne Empfänge. Das Archiv
+verwendet die Live-Darstellung für Pfad und SNR, die vollständigen öffentlichen
+Paketdaten stehen unter „Rohdaten · JSON“. Keine Änderung an API, Archivschema,
+MQTT oder `/mobile`.
+
+319 Python-Tests bestanden. [Chromium-Archivtest](tests/browser_archive.py)
+mit temporärem SQLite-Archiv und ASGI bei 1024 × 768, 1440 × 900 und
+1920 × 1080 jeweils hell und dunkel bestanden. Aufruf mit
+`PYTHONPATH=. .venv/bin/python tests/browser_archive.py`. Archivstatistik
+und responsive Prüfung aller 18 Tabs ebenfalls bestanden. Kein Live-Broker
+und keine Messung auf dem Produktivarchiv.
+
 ## Desktop-Channels – mehrdeutige Hops
 
 Stand 16.12.2026. [Channels](static/channels.js) bündelt Hops pro

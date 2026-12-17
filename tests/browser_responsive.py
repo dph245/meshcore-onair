@@ -149,10 +149,13 @@ def main():
                     expect(page.locator('.repeater-chart')).to_be_visible()
                 elif name == 'channels':
                     tap(page, '#channels-results .message')
-                elif name in ('archive', 'nodes'):
-                    tap(page, f'#{name}-search button')
-                    expect(page.locator(f'#{name}-results .reception').first).to_be_visible()
-                    if name == 'archive': tap(page, '#archive-results summary')
+                elif name == 'archive':
+                    tap(page, '#archive-search button[type=submit]')
+                    expect(page.locator('#archive-results .archive-entry').first).to_be_visible()
+                    tap(page, '#archive-detail summary')
+                elif name == 'nodes':
+                    tap(page, '#nodes-search button')
+                    expect(page.locator('#nodes-results .reception').first).to_be_visible()
                 elif name == 'map':
                     tap(page, '#map-fit')
                     page.locator('#map-link-mode').select_option('selected')
