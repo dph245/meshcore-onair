@@ -46,7 +46,7 @@ def exercise(context, url):
     scripts = page.evaluate('''performance.getEntriesByType("resource")
         .filter(r => r.initiatorType === "script").map(r => r.name)''')
     paths = {urlsplit(script).path for script in scripts}
-    assert paths == {'/static/mobile/mobile.js', '/static/mobile/live.js', '/static/map-visibility.js'}, paths
+    assert paths == {'/static/mobile/mobile.js', '/static/mobile/live.js', '/static/preferences.js', '/static/map-visibility.js'}, paths
     print('Channel startup JS bytes:', sum((STATIC / path.removeprefix('/static/')).stat().st_size
                                            for path in paths), flush=True)
     page.locator('#more-tab').tap()

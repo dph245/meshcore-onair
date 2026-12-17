@@ -18,7 +18,11 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
   rekonstruierte gestrichelt in Orange. Die Karte reagiert auf Antippen von
   Nodes und Strecken. Der Sparmodus startet bei reduzierter Bewegung im
   Betriebssystem automatisch. Ohne aktive Animation läuft keine Zeichenschleife.
-- `/mobile` und `/mobile/channels` öffnen die Kanalliste. Kanal, Nachricht
+- `/mobile` öffnet die gewählte Startansicht, standardmäßig die Kanalliste.
+  `/mobile/channels` öffnet immer die Kanalliste. Der Stern je Kanal ist
+  ein separater Schalter mit Auswahlzustand. Favoriten stehen oben.
+  Benannte Filter in Live und Archiv liegen im jeweiligen Filterdialog.
+  Kanal, Nachricht
   und Ausbreitung bleiben im Browserverlauf der Kanalansicht.
   `/mobile/more` öffnet Mehr, `/mobile/settings` die Einstellungen.
   Zurück folgt dem Verlauf innerhalb der App. Beim direkten Einstieg in die
@@ -87,6 +91,7 @@ PYTHONPATH=. .venv/bin/python tests/browser_mobile_mesh.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_search.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_pwa.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_network.py
+PYTHONPATH=. .venv/bin/python tests/browser_personal.py
 ```
 
 

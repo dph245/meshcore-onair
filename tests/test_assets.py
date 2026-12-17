@@ -147,7 +147,7 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
             {b'/static/mobile/icon-180.png', b'/static/mobile/icon-192.png',
              b'/static/mobile/mobile.css', b'/static/mobile/mobile.js', b'/static/mobile/live.js', b'/static/mobile/archive.js',
              b'/static/meshlive-model.js', b'/static/mobile/mesh.js',
-             b'/static/mobile/network.js', b'/static/mobile/map.js', b'/static/map-visibility.js',
+             b'/static/mobile/network.js', b'/static/mobile/map.js', b'/static/preferences.js', b'/static/map-visibility.js',
              b'/static/vendor/leaflet/leaflet.css', b'/static/vendor/leaflet/leaflet.js'},
         )
         admin = onair_web.STATIC.parent / 'admin'

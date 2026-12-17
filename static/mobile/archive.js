@@ -75,6 +75,10 @@ function mobileArchive(screen, signal, node, action) {
       sheet.close();
       load(false);
     };
+    fields.append(personal.presets('archive', [input, range, kind, channel, since, until], () => {
+      range.onchange();
+      fields.requestSubmit();
+    }));
     openSheet('Archivfilter', fields);
   }
 

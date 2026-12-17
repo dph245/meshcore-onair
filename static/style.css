@@ -1480,3 +1480,24 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
   .dash-station { grid-template-columns:minmax(0,1fr) auto; gap:4px }
   .dash-station time { grid-column:1 / -1 }
 }
+
+#personal-open { font-size: 19px; line-height: 1; min-width: 34px; flex-shrink: 0; color: var(--ui-accent); }
+#personal {
+  width: min(440px, 94vw); max-height: 90dvh; padding: 18px;
+  color: var(--ui-ink); background: var(--ui-surface); border: 1px solid var(--ui-rule);
+  border-radius: var(--ui-radius); font: var(--ui-type); overflow-wrap: anywhere;
+}
+#personal::backdrop { background: rgb(0 0 0 / 45%); }
+#personal h2, #personal h3 { margin: 0; }
+#personal h3 { font-size: 14px; margin-bottom: 8px; }
+#personal-start, .personal-heading, #personal-list > div, #personal .preset-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+#personal-start { margin: 16px 0; }
+#personal-list > div, #personal .preset-row { margin: 8px 0; }
+#personal select, #personal input, #personal button { min-width: 0; max-width: 100%; white-space: normal; }
+#personal input, #personal .presets button:first-child { flex: 1; text-align: left; }
+#personal .presets { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--ui-rule); }
+#personal summary { cursor: pointer; font-weight: 650; }
+#personal small { color: var(--ui-muted); }
+#personal [role=status]:empty { display: none; }

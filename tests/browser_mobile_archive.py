@@ -61,12 +61,12 @@ def exercise(browser, worker, width, height, scheme):
     page.get_by_role('button', name='Erneut versuchen').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     page.screenshot(path=OUTPUT / f'channels-{width}-{scheme}.png')
-    page.get_by_role('button', name='#Leer').tap()
+    page.get_by_role('button', name='#Leer', exact=True).tap()
     expect(page.get_by_text('Keine Nachrichten im Archiv.')).to_be_visible()
     page.get_by_role('button', name='Zurück').tap()
-    expect(page.get_by_role('button', name='#Leer')).to_be_focused()
+    expect(page.get_by_role('button', name='#Leer', exact=True)).to_be_focused()
     with page.expect_request('**/api/archive/messages?channel=Public'):
-        page.get_by_role('button', name='Public').tap()
+        page.locator('.channel-row', has_text='Public').tap()
     expect(page.get_by_text('Nachrichten werden geladen …')).to_be_visible()
     pending.pop('initial').fulfill(status=503)
     expect(page.get_by_text('Nachrichten konnten nicht geladen werden.')).to_be_visible()
@@ -207,7 +207,7 @@ def exercise(browser, worker, width, height, scheme):
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     assert seen - {'/static/mobile/icon-192.png'} == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/live.js',
-                    '/static/map-visibility.js', '/static/mobile/mobile.css',
+                    '/static/preferences.js', '/static/map-visibility.js', '/static/mobile/mobile.css',
                     '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
                     '/api/archive/messages/55/propagation'}, seen

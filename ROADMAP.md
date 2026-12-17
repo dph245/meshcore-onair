@@ -29,8 +29,8 @@ Der jeweilige Umsetzungs- und Teststand steht in [PROJECT_STATUS.md](PROJECT_STA
 
 ## Sprints 9 bis 16
 
-Stand 17.12.2026 ist die Software für Sprints 10 bis 15 umgesetzt. Die mobilen
-Praxistests aus Sprint 9 laufen parallel weiter. Sprint 16 ist geplant.
+Stand 17.12.2026 ist die Software für Sprints 10 bis 16 umgesetzt. Die mobilen
+Praxistests aus Sprint 9 laufen parallel weiter. Die [Personalisierung](README.md#persönliche-einstellungen) gilt je Browser und Oberfläche.
 
 | Sprint | Ziel | Umfang |
 | --- | --- | --- |

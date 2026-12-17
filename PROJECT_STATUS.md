@@ -2,6 +2,23 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 16 – Personalisierung
+
+Stand 17.12.2026. [Mein OnAir](README.md#persönliche-einstellungen)
+verwaltet Desktop-Favoriten für Tabs und Kanallinks sowie gespeicherte
+Filter in Live, Archiv, Repeater, Observer und Channels. Mobil gibt es
+Kanalsterne und Vorlagen in Live und Archiv. Die Startansichten für
+`/` und `/mobile` sind unabhängig. Direkte Links haben Vorrang. Speicherung
+lokal im Browser, ohne Schemawechsel oder neue Datenquelle.
+
+324 Python-Tests und 18 Deno-Skripte bestanden. Chromium mit lokalen
+Testdaten prüfte alle 19 Desktop-Links, neun Fenstergrößen, Live-Filter,
+alle acht mobilen Regressionstests und [Personalisierung](tests/browser_personal.py).
+Nach dem letzten Feinschliff am Favoritendialog bestanden der
+Personalisierungstest, die sieben Asset-Tests und die Deno-Skripte erneut.
+Bekannte SQLite-ResourceWarnings der Admin-Historie bleiben offen.
+Sprint 9 läuft parallel weiter. Keine Messungen an physischen Geräten.
+
 ## Sprint 15 – Mobile Erweiterungen
 
 Stand 17.12.2026. „Mehr“ führt zur mobilen Netzübersicht

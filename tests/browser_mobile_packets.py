@@ -74,7 +74,7 @@ def exercise(browser, worker, width, scheme):
     assert sheet.evaluate('el => el.scrollWidth <= el.clientWidth')
     sheet.locator('.sheet-close').tap()
     page.locator('.packet-filter').tap()
-    sheet.locator('input').fill('Nachricht 42')
+    sheet.locator('input[type=search]').fill('Nachricht 42')
     sheet.locator('select').select_option('GRP_TXT')
     sheet.locator('.apply-filter').tap()
     expect(cards).to_have_count(1)

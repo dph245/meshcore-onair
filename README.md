@@ -170,14 +170,14 @@ Die Auswahl wird im Browser gespeichert; ohne gespeicherte Auswahl gilt die
 Systemeinstellung.
 
 Die Tabs **Live**, **Channels**, **Archiv**, **Nodes** und **Noise Floor** zeigen jeweils einen
-Bereich; beim Öffnen ist **Live** ausgewählt. Suchfelder und Ergebnisse bleiben
+Bereich; standardmäßig ist **Live** ausgewählt. Suchfelder und Ergebnisse bleiben
 beim Wechsel erhalten, der Empfang läuft weiter. Die Tabs sind auch per
 Pfeiltasten sowie Pos1/Ende bedienbar.
 
 Jeder Desktop-Tab hat einen Direktlink. Per Rechtsklick auf den Tab lässt
 sich die Adresse kopieren oder in einem neuen Browser-Tab öffnen. Zurück und
 Vorwärts wechseln die Ansicht. Die URL enthält den Tab und gegebenenfalls den
-Kanalnamen. Filter und ausgewählte Nachrichten bleiben lokal. `/` öffnet weiterhin Live.
+Kanalnamen. Ohne persönliche Startansicht öffnet `/` den Live-Tab.
 
 | Ansicht | Direktlink | Ansicht | Direktlink |
 | --- | --- | --- | --- |
@@ -199,7 +199,38 @@ sich der Link per Rechtsklick in der Kanalliste kopieren. Der Kanalname
 steht damit auch im Browserverlauf und gegebenenfalls in den Serverlogs.
 Unbekannte Kanäle liefern HTTP 404.
 
-**OnAir Mobile** öffnet unter `/mobile` oder `/mobile/channels` die Kanalliste.
+### Persönliche Einstellungen
+
+**Desktop** – Der Stern neben „Ansicht pausieren“ öffnet „Mein OnAir“.
+Dort lässt sich jeder der 19 Tabs als Startansicht für `/` auswählen.
+„Hinzufügen“ merkt den aktuellen Tab oder den per Direktlink gewählten Kanal.
+Ein gefüllter Stern kennzeichnet einen Favoriten. Die Liste im Dialog öffnet
+Favoriten und bietet für jeden Eintrag „Entfernen“.
+
+**Filter speichern** – Die gewünschten Werte zuerst in Live, Archiv,
+Repeater, Observer oder Channels einstellen. Im Sterndialog einen Namen
+eingeben und „Filter speichern“ wählen. Gespeicherte Filter erscheinen in
+der jeweiligen Ansicht. Ein Klick auf den Namen wendet die Werte an.
+Im Archiv startet damit eine neue Suche. Relative Zeiträume wie „6 h“
+beziehen sich auf den Zeitpunkt des Ladens. Die Auswahl einzelner
+Repeater und das Observer-Vergleichspaar gehören nicht zum Suchfilter.
+
+**Mobile** – In der Kanalliste markiert der Stern neben einem Kanal
+einen Favoriten. Favoriten stehen in der bisherigen Reihenfolge oben.
+Unter „Mehr → Einstellungen“ gilt die Startansicht für `/mobile`.
+In Live und Archiv liegen die Vorlagen unter „Filter → Gespeicherte Filter“.
+
+Die Wahl bleibt getrennt für Desktop und Mobile im lokalen Browserspeicher.
+Direkte Links haben Vorrang. Filter enthalten den eingegebenen Suchtext und
+gegebenenfalls Kanalnamen und IDs. Löschen ist bei jeder Vorlage möglich.
+Bei gesperrtem Speicher gelten Änderungen nur bis zum Neuladen.
+Es gibt keine Kontosynchronisation. Für Archivabfragen werden die angewendeten
+Suchwerte wie bisher an OnAir übermittelt.
+
+### OnAir Mobile
+
+**OnAir Mobile** öffnet unter `/mobile` standardmäßig die Kanalliste.
+`/mobile/channels` führt immer dorthin.
 Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
 Geräteeinstellung setzen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).

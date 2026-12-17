@@ -51,6 +51,9 @@ function mobilePacketMonitor(screen, signal, node, action) {
     const form = node('form', '', node('label', '', 'Suche', search), node('label', '', 'Pakettyp', select),
       node('button', 'apply-filter', 'Anwenden'), action('Zurücksetzen', () => apply('', ''), ''));
     form.onsubmit = event => { event.preventDefault(); apply(select.value, search.value); };
+    form.append(personal.presets('live', [search, select], () => form.requestSubmit(), {
+      1: value => select.add(new Option(value, value)),
+    }));
     openSheet('Filter', form);
   }
 

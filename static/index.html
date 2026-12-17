@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive-model.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><link rel="stylesheet" href="/static/channels.css"><script src="/static/channels.js" defer></script><script src="/static/dashboard.js" defer></script><script src="/static/app.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/preferences.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive-model.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><link rel="stylesheet" href="/static/channels.css"><script src="/static/channels.js" defer></script><script src="/static/dashboard.js" defer></script><script src="/static/app.js" defer></script></head>
 <body>
 <header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><button id="theme-toggle" class="ui-control" type="button" aria-pressed="false">Lightmode</button></header>
-<div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="pause" class="ui-control ui-control-primary" type="button" aria-pressed="false">Ansicht pausieren</button></div>
+<div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="personal-open" class="ui-control" aria-label="Mein OnAir" title="Mein OnAir · Favoriten, Filter und Startansicht" aria-haspopup="dialog">☆</button><button id="pause" class="ui-control ui-control-primary" type="button" aria-pressed="false">Ansicht pausieren</button></div>
 <div class="tabs ui-tabs" role="tablist" aria-label="Ansichten">
 <a id="tab-live" href="/live" role="tab" aria-controls="panel-live" aria-selected="true">Live</a>
 <a id="tab-raw" href="/raw" role="tab" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Rohdaten</a>
@@ -25,6 +25,16 @@
 <a id="tab-noise" href="/noise" role="tab" aria-controls="panel-noise" aria-selected="false" tabindex="-1">Noise Floor</a>
 <a id="tab-meshlive" href="/meshlive" role="tab" aria-controls="panel-meshlive" aria-selected="false" tabindex="-1">MeshLive</a>
 </div>
+<dialog id="personal" aria-labelledby="personal-title">
+<div class="personal-heading"><h2 id="personal-title">Mein OnAir</h2><button class="ui-control" id="personal-close">Schließen</button></div>
+<label id="personal-start">Startansicht</label>
+<h3>Favoriten</h3>
+<button class="ui-control" id="personal-toggle"></button>
+<div id="personal-list"></div>
+<div id="personal-filters"></div>
+<p role="status" id="personal-status"></p>
+<small>Die Auswahl gilt nur in diesem Browser.</small>
+</dialog>
 <main>
 <section id="panel-dashboard" class="ui-panel" role="tabpanel" aria-labelledby="tab-dashboard" tabindex="0" hidden>
 <div class="dash-heading"><h2>Netzwerk-Dashboard</h2><span id="dash-stream" role="status">Warte auf Daten …</span>

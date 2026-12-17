@@ -52,3 +52,11 @@ Die vorhandenen Regeln für Breiten bis 950 und 700 CSS-Pixel, kurze Querformate
 - Übernimm die Klassen pro freigegebener Ansicht. Die gemeinsamen Desktop-Bedienelemente und der Live View nutzen sie bereits. Bestehende Panels behalten bis zu ihrer jeweiligen Freigabe ihre bisherigen Selektoren und Farbtokens.
 - Halte fachliche Zustände, Signalgrenzen und WebSocket-Verhalten in der jeweiligen bestehenden Implementierung. CSS bestimmt die Darstellung dieser Zustände.
 - Vergleiche beide Themes vor und nach einer Änderung. Prüfe normale Desktop-Größen, mindestens ein niedriges Desktop-Fenster und die bestehenden schmalen beziehungsweise kurzen Querformate. Teste Fokus, Tab-Navigation und Scrollen mit gefüllten Ansichten.
+
+## Mein OnAir
+
+Der Stern in der Werkzeugleiste öffnet den Dialog für Startansicht,
+Favoriten und die Filter der aktuellen Ansicht. Ein gefüllter Stern
+markiert den aktuellen Favoriten. Der Dialog verwendet die gemeinsamen
+Oberflächenfarben und Steuerelemente. Filter lassen sich mit der Eingabetaste
+benennen und speichern. Escape schließt den Dialog.

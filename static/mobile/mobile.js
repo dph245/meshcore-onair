@@ -71,7 +71,10 @@
     const heading = node('h1', 'page-title', 'Kanäle');
     heading.tabIndex = -1;
     const list = node('ul', 'channel-list');
-    for (const [index, name] of channels.entries()) {
+    const feedback = status('');
+    const favorites = personal.favorites();
+    const order = [...channels.entries()].sort((a, b) => Number(favorites.has(b[1])) - Number(favorites.has(a[1])));
+    for (const [index, name] of order) {
       const row = action('', () => navigate(name), 'channel-row');
       row.replaceChildren(
         node('span', `channel-icon ${tones[index % tones.length]}`, '#'),
@@ -80,12 +83,22 @@
       row.firstChild.setAttribute('aria-hidden', 'true');
       row.dataset.channel = name;
       paintActivity(row, activity.get(name));
-      list.append(node('li', '', row));
+      const star = action(favorites.has(name) ? '★' : '☆', () => {
+        personal.toggle(name, feedback);
+        const replacement = channelList();
+        screen.replaceChildren(replacement);
+        const updated = [...replacement.querySelectorAll('.channel-row')].find(item => item.dataset.channel === name);
+        updated.nextElementSibling.focus();
+        replacement.lastChild.textContent = feedback.textContent;
+      }, 'channel-star');
+      star.setAttribute('aria-label', name + ' als Favorit');
+      star.setAttribute('aria-pressed', String(favorites.has(name)));
+      list.append(node('li', '', row, star));
     }
     return node('section', 'channels',
       node('div', 'section-title', heading, node('span', 'section-count',
         `${channels.length} ${channels.length === 1 ? 'Kanal' : 'Kanäle'}`)),
-      channels.length ? list : notice('Keine Kanäle verfügbar.'));
+      channels.length ? list : notice('Keine Kanäle verfügbar.'), feedback);
   }
 
   function paintActivity(row, received) {
@@ -1327,6 +1340,14 @@
     });
   }
 
+  const startStatus = node('p', '');
+  startStatus.setAttribute('role', 'status');
+  const startSelect = personal.start(new Map([
+    ['/mobile/channels', 'Kanäle'], ['/mobile/live', 'Live'], ['/mobile/map', 'Karte'],
+    ['/mobile/meshlive', 'Mesh Live'], ['/mobile/archive', 'Archiv'],
+    ...Array.from(networkPages, ([key, label]) => ['/mobile/' + key, label]),
+  ]), '/mobile', startStatus);
+
   function showMenu() {
     const settings = location.pathname === '/mobile/settings';
     brand.hidden = true;
@@ -1335,7 +1356,7 @@
     title.textContent = settings ? 'Einstellungen' : 'Mehr';
     const panel = node('section', 'preferences');
     if (settings) {
-      panel.append(node('h2', '', 'Darstellung'));
+      panel.append(node('h2', '', 'Startansicht'), startSelect, startStatus, node('h2', '', 'Darstellung'));
       for (const [value, label] of [['', 'Wie auf dem Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]) {
         const option = action(label, () => selectTheme(value), 'theme-choice');
         option.dataset.themeChoice = value;

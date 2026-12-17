@@ -815,3 +815,20 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 dl.net-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding-block: 8px; }
 .net-card dd { margin: 0; text-align: right; font-size: 20px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
 .net-card dt, .net-card dd { padding-block: 7px; }
+
+.channel-list li { display: grid; grid-template-columns: minmax(0, 1fr) 48px; }
+.channel-list .channel-row { padding-right: 0; min-width: 0; }
+.channel-star { color: var(--muted); font-size: 24px; min-height: 48px; }
+.channel-star[aria-pressed=true] { color: var(--accent); }
+.channels .archive-status:empty { display: none; }
+.preferences select {
+  min-height: 48px; padding: 8px; width: 100%; background: var(--surface);
+  color: var(--ink); font: inherit; border: 1px solid var(--rule); border-radius: 10px;
+}
+.packet-sheet .presets { min-width: 0; overflow-wrap: anywhere; }
+.packet-sheet .presets summary { padding: 14px 0; font-weight: 650; color: var(--accent); }
+.packet-sheet .presets button { min-width: 0; min-height: 46px; color: var(--accent); padding: 8px; }
+.packet-sheet .presets button:first-child { flex: 1; text-align: left; }
+.packet-sheet .preset-row { display: flex; align-items: center; gap: 6px; }
+.packet-sheet .presets input { min-width: 0; flex: 1; }
+.packet-sheet .presets small { color: var(--muted); }

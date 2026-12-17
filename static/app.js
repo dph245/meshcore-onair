@@ -10,6 +10,7 @@ function selectTab(selected, navigate = true) {
     tab.tabIndex = active ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
   }
+  updateFavoriteStar();
   networkDashboard.sync();
   updateTraceLayout();
   keepActiveTabVisible();
@@ -1144,5 +1145,121 @@ function showLocationTab() {
   if (tab.id === 'tab-archive' && location.hash.startsWith('#search?')) restoreArchiveLink();
   if (focusTab) tab.focus({preventScroll: true});
 }
+function updateFavoriteStar() {
+  const path = location.pathname === '/' ? '/live' : location.pathname;
+  document.getElementById('personal-open').textContent = personal.favorites().has(path) ? '★' : '☆';
+}
+
+function setupPersonalization() {
+  const byId = id => document.getElementById(id);
+  const dialog = byId('personal');
+  const feedback = byId('personal-status');
+  const paths = new Map(tabs.map(tab => [tab.pathname, tab.textContent]));
+  byId('personal-start').append(personal.start(paths, '/', feedback));
+  const open = byId('personal-open');
+  const toggle = byId('personal-toggle');
+  const list = byId('personal-list');
+  const filters = byId('personal-filters');
+  const currentPath = () => location.pathname === '/' ? '/live' : location.pathname;
+  function label(path) {
+    if (paths.has(path)) return paths.get(path);
+    if (/^\/channels\/[^/?#\\]+$/.test(path)) {
+      try { return 'Kanal · ' + decodeURIComponent(path.slice(10)); } catch { return ''; }
+    }
+    return '';
+  }
+  function refresh() {
+    const favorites = personal.favorites();
+    const path = currentPath();
+    updateFavoriteStar();
+    toggle.hidden = favorites.has(path);
+    toggle.textContent = '☆ Hinzufügen · ' + label(path);
+    list.replaceChildren();
+    for (const target of favorites) {
+      if (!label(target)) continue;
+      const link = document.createElement('a');
+      link.href = target;
+      link.textContent = label(target);
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.close();
+        history.pushState(null, '', target);
+        showLocationTab();
+        updateFavoriteStar();
+      };
+      const remove = document.createElement('button');
+      remove.className = 'ui-control';
+      remove.textContent = 'Entfernen';
+      remove.setAttribute('aria-label', label(target) + ' entfernen');
+      remove.onclick = () => {
+        personal.toggle(target, feedback);
+        refresh();
+        (toggle.hidden ? list.querySelector('a') : toggle).focus();
+      };
+      const row = document.createElement('div');
+      row.append(link, remove);
+      list.append(row);
+    }
+  }
+  function filterPanel(path) {
+    const close = () => dialog.close();
+    if (path === '/live') {
+      return personal.presets('live', [liveSearch, liveFilter, liveObserver, liveType, liveRoute],
+        () => { close(); render(true); }, {
+          2: id => { liveObservers.set(id, id); liveObserver.add(new Option(id, id)); },
+          3: type => addLiveOption(liveType, liveTypes, type),
+          4: route => addLiveOption(liveRoute, liveRoutes, route),
+        });
+    }
+    if (path === '/archive') {
+      const hours = document.createElement('select');
+      for (const value of ['0', ...Array.from(archiveTimes, button => button.dataset.hours)]) {
+        hours.add(new Option(value, value));
+      }
+      hours.value = String(archiveHours);
+      const fields = ['q', 'kind', 'channel', 'origin_id', 'since', 'until'].map(key => archiveForm.elements[key]);
+      return personal.presets('archive', [...fields, hours], () => {
+        setArchiveHours(Number(hours.value));
+        close();
+        archiveForm.requestSubmit();
+      });
+    }
+    const ids = {
+      '/repeaters': ['repeater-query', 'repeater-scope'],
+      '/observer-status': ['observer-search', 'observer-contact', 'observer-profile'],
+      '/channels': ['ch-filter'],
+    }[path];
+    if (!ids) return null;
+    const controls = ids.map(byId);
+    return personal.presets(path.slice(1), controls, () => {
+      close();
+      controls[0].dispatchEvent(new Event('input'));
+    });
+  }
+  toggle.onclick = () => {
+    personal.toggle(currentPath(), feedback);
+    refresh();
+    list.lastElementChild?.querySelector('a').focus();
+  };
+  open.onclick = () => {
+    feedback.textContent = '';
+    refresh();
+    const path = currentPath();
+    const panel = filterPanel(path.startsWith('/channels/') ? '/channels' : path);
+    filters.replaceChildren();
+    if (panel) {
+      panel.open = true;
+      panel.addEventListener('click', () => { feedback.textContent = ''; });
+      filters.append(panel);
+    }
+    dialog.showModal();
+  };
+  byId('personal-close').onclick = () => dialog.close();
+  window.addEventListener('popstate', () => { dialog.close(); updateFavoriteStar(); });
+  byId('ch-list').addEventListener('click', updateFavoriteStar);
+  updateFavoriteStar();
+}
+setupPersonalization();
 window.addEventListener('popstate', showLocationTab);
 showLocationTab();
