@@ -498,8 +498,9 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .bottom-bar {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
   padding-top: 4px;
   padding-bottom: calc(4px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
@@ -539,13 +540,33 @@ time { font-variant-numeric: tabular-nums; white-space: nowrap; }
   height: 4px;
   border-block: 1px solid;
 }
-.theme-icon { border-radius: 50%; box-shadow: inset 5px -3px currentColor; }
-[data-theme="dark"] .theme-icon {
-  border: 1.5px solid;
-  box-shadow: none;
-  width: 10px;
-  height: 10px;
-  margin-block: 3px;
-  outline: 1px dashed currentColor;
-  outline-offset: 3px;
+.bottom-bar svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.bottom-bar button:disabled { opacity: .6; cursor: default; }
+.bottom-bar [aria-current] { background: var(--mint); }
+.preferences { padding: 20px 16px; }
+.preferences h2 { font-size: 16px; margin-bottom: 12px; }
+.preferences p { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 12px 0; }
+.preferences button {
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.preferences button::after { content: "›"; float: right; }
+.preferences [aria-pressed]::after { content: ""; }
+.preferences [aria-pressed=true] { background: var(--mint); color: var(--accent); }
+.preferences [aria-pressed=true]::after { content: "✓"; }
+.preferences button:active { background: var(--press); }

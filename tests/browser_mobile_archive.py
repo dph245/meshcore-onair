@@ -190,18 +190,36 @@ def exercise(browser, worker, width, height, scheme):
     expect(topology).to_be_focused()
 
     page.set_viewport_size(dict(width=width, height=500))
-    page.get_by_role('button', name='Helle Ansicht aktivieren' if scheme == 'dark'
-                     else 'Dunkle Ansicht aktivieren').tap()
+    page.locator('#more-tab').tap()
+    expect(page).to_have_url(URL + '/mobile/more')
+    page.get_by_role('button', name='Einstellungen').tap()
+    expect(page).to_have_url(URL + '/mobile/settings')
+    page.get_by_role('button', name='Hell' if scheme == 'dark' else 'Dunkel', exact=True).tap()
+    page.screenshot(path=OUTPUT / f'settings-{width}-{scheme}.png')
     assert page.locator('html').get_attribute('data-theme') != scheme
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert screen.evaluate('s => s.scrollWidth <= s.clientWidth')
     assert page.locator('.bottom-bar').bounding_box()['y'] < 500
+    page.go_back()
+    expect(page.locator('.menu-link')).to_be_visible()
+    page.go_back()
+    expect(page.locator('#bar-title')).to_have_text('Empfangsdetails')
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
     assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/mobile.css',
                     '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
                     '/api/archive/messages/55/propagation'}
+    page.goto(URL + '/mobile/settings')
+    expect(page.locator('[aria-pressed=true]')).to_have_text('Hell' if scheme == 'dark' else 'Dunkel')
+    page.get_by_role('button', name='Wie auf dem Gerät').tap()
+    expect(page.locator('html')).to_have_attribute('data-theme', scheme)
+    page.locator('#back').tap()
+    expect(page).to_have_url(URL + '/mobile/more')
+    page.locator('#channels-tab').tap()
+    expect(page).to_have_url(URL + '/mobile/channels')
+    page.reload()
+    expect(page.locator('.channel-row')).to_have_count(2)
     assert not errors, errors
     page.close()
 

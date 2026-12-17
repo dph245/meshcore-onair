@@ -193,6 +193,12 @@ sich der Link per Rechtsklick in der Kanalliste kopieren. Der Kanalname
 steht damit auch im Browserverlauf und gegebenenfalls in den Serverlogs.
 Unbekannte Kanäle liefern HTTP 404.
 
+**OnAir Mobile** öffnet unter `/mobile` oder `/mobile/channels` die Kanalliste.
+Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
+mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
+Geräteeinstellung setzen. Live, Karte und Mesh sind für spätere Sprints
+vorgesehen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
 einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf
 verwendet die Nachrichtengruppierung von `/mobile`. Neue Nachrichten stehen unten. Beim Lesen älterer Beiträge bleibt

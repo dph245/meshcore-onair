@@ -4,8 +4,7 @@
   const brand = document.querySelector('#brand');
   const back = document.querySelector('#back');
   const channelsTab = document.querySelector('#channels-tab');
-  const themeToggle = document.querySelector('#theme-toggle');
-  const themeLabel = document.querySelector('#theme-label');
+  const moreTab = document.querySelector('#more-tab');
   const connection = document.querySelector('#connection');
   const newMessages = document.querySelector('#new-messages');
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
@@ -838,7 +837,7 @@
       if (!restore && previous.channel && !previous.message && archives.has(previous.channel)) {
         previous.archive.scroll = screen.scrollTop;
       }
-      if (!previous.channel) channelScroll = screen.scrollTop;
+      if (!previous.channel && !previous.menu) channelScroll = screen.scrollTop;
     }
 
     const archive = channel ? archives.get(channel) : null;
@@ -849,6 +848,14 @@
       : channels?.some(name => hasUnseen(name, activity.get(name)));
     cancelSync();
     newMessages.hidden = true;
+    view.menu = location.pathname === '/mobile/more' || location.pathname === '/mobile/settings';
+    moreTab.removeAttribute('aria-current');
+    if (view.menu) {
+      channelsTab.removeAttribute('aria-current');
+      moreTab.setAttribute('aria-current', location.pathname === '/mobile/more' ? 'page' : 'location');
+      showMenu();
+      return;
+    }
     back.hidden = title.hidden = !channel;
     brand.hidden = Boolean(channel);
     title.textContent = propagation === 'topology' ? 'Topologie' : propagation ? 'Ausbreitungskarte' : message ? 'Empfangsdetails'
@@ -911,6 +918,7 @@
   }
 
   function needsSync(view) {
+    if (view.menu) return false;
     if (view.channel) {
       const { archive } = view;
       return archive.liveCursor && (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)
@@ -1155,8 +1163,53 @@
   function applyTheme() {
     const dark = theme ? theme === 'dark' : systemTheme.matches;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    themeLabel.textContent = dark ? 'Hell' : 'Dunkel';
-    themeToggle.setAttribute('aria-label', dark ? 'Helle Ansicht aktivieren' : 'Dunkle Ansicht aktivieren');
+    for (const option of screen.querySelectorAll('[data-theme-choice]')) {
+      option.setAttribute('aria-pressed', option.dataset.themeChoice === theme);
+    }
+  }
+
+  function selectTheme(value) {
+    theme = value;
+    applyTheme();
+    try {
+      if (theme) localStorage.setItem(themeKey, theme);
+      else localStorage.removeItem(themeKey);
+    } catch {
+      // Die Auswahl gilt für die geöffnete Seite.
+    }
+  }
+
+  function openSection(section, replace = false) {
+    const path = '/mobile/' + section;
+    if (location.pathname === path) return;
+    if (replace) history.replaceState(null, '', path);
+    else history.pushState({ fromMobile: true }, '', path);
+    render();
+  }
+
+  function showMenu() {
+    const settings = location.pathname === '/mobile/settings';
+    brand.hidden = true;
+    back.hidden = false;
+    title.hidden = false;
+    title.textContent = settings ? 'Einstellungen' : 'Mehr';
+    const panel = node('section', 'preferences');
+    if (settings) {
+      panel.append(node('h2', '', 'Darstellung'));
+      for (const [value, label] of [['', 'Wie auf dem Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]) {
+        const option = action(label, () => selectTheme(value), 'theme-choice');
+        option.dataset.themeChoice = value;
+        panel.append(option);
+      }
+      panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
+    } else {
+      panel.append(action('Einstellungen', () => openSection('settings'), 'menu-link'),
+        node('p', '', 'Live, Karte, Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
+    }
+    screen.replaceChildren(panel);
+    screen.scrollTop = 0;
+    applyTheme();
+    title.focus({ preventScroll: true });
   }
 
   try {
@@ -1164,21 +1217,22 @@
   } catch {
     // Die Systemdarstellung bleibt auch ohne Browserspeicher verfügbar.
   }
+  if (!['light', 'dark'].includes(theme)) theme = '';
   applyTheme();
   systemTheme.addEventListener('change', applyTheme);
-  themeToggle.addEventListener('click', () => {
-    theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    applyTheme();
-    try {
-      localStorage.setItem(themeKey, theme);
-    } catch {
-      // Die Auswahl gilt für die geöffnete Seite.
-    }
-  });
   history.scrollRestoration = 'manual';
-  back.addEventListener('click', () => history.back());
+  moreTab.addEventListener('click', () => {
+    if (location.pathname === '/mobile/settings') back.click();
+    else openSection('more');
+  });
+  back.addEventListener('click', () => {
+    if (current.menu && !history.state?.fromMobile) {
+      openSection(location.pathname === '/mobile/settings' ? 'more' : 'channels', true);
+    } else history.back();
+  });
   channelsTab.addEventListener('click', () => {
-    if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
+    if (current.menu) openSection('channels');
+    else if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
   });
   window.addEventListener('popstate', event =>
     render(event.state?.channel, event.state?.message, null, event.state?.propagation));

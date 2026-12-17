@@ -2,6 +2,21 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 2 – Mobile Grundlage
+
+Stand 17.12.2026. [Mobiles Designsystem](MOBILE_DESIGN_SYSTEM.md),
+untere Navigation und eigene Einstiege für Kanäle, Mehr und Einstellungen.
+Der Einstieg `/mobile` bleibt erhalten. Die Theme-Auswahl folgt auf Wunsch
+wieder dem Gerät. Live, Karte und Mesh sind sichtbar und noch deaktiviert.
+Die neuen Routen liefern die bestehende mobile HTML-Seite aus. Keine Änderungen
+an MQTT, Datenschema, WebSocket oder Desktop.
+
+319 Python-Tests bestanden. Chromium mit temporärem SQLite-Archiv und ASGI
+prüfte die mobilen Kanäle, Empfangsdetails, Topologie, Navigation und Einstellungen
+bei 360 × 780, 393 × 852 und 430 × 932 jeweils hell und dunkel, zusätzlich mit
+reduzierter Höhe. Der separate Live-Abgleich der Kanäle mit simulierten
+WebSocket-Meldungen bestand ebenfalls. Kein Gerätetest oder Live-Broker.
+
 ## Sprint 1 – Desktop-Archiv
 
 Stand 17.12.2026. Unter `/archive` startet „Suchen“ die Recherche, auch
