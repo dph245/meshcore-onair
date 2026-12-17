@@ -37,7 +37,7 @@ def main():
         selected = page.locator('[role=tab][aria-selected=true]')
         expect(selected).to_have_id('tab-live')
         links = page.locator('[role=tab]').evaluate_all('tabs => tabs.map(tab => tab.pathname)')
-        assert len(set(links)) == 18
+        assert len(set(links)) == 19
         for path in links:
             page.goto(origin + path)
             expect(selected).to_have_id('tab-' + path[1:])
@@ -71,7 +71,7 @@ def main():
         server.shutdown()
         assert not errors, errors
         browser.close()
-        print('18 direct links, history, reload, keyboard and new tab passed')
+        print('19 direct links, history, reload, keyboard and new tab passed')
 
 
 if __name__ == '__main__':

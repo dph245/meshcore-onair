@@ -10,6 +10,7 @@ function selectTab(selected, navigate = true) {
     tab.tabIndex = active ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
   }
+  networkDashboard.sync();
   updateTraceLayout();
   keepActiveTabVisible();
   if (selected.id === 'tab-live') render(true, new Set());
@@ -599,6 +600,7 @@ document.getElementById('pause').onclick = event => {
     if (!document.getElementById('panel-trace').hidden) loadTraces();
     if (!document.getElementById('panel-map').hidden) loadMapNodes();
   }
+  networkDashboard.sync();
 };
 connect();
 // Age observer activity even without MQTT/WebSocket updates. While paused,

@@ -190,6 +190,7 @@ Kanalnamen. Filter und ausgewählte Nachrichten bleiben lokal. `/` öffnet weite
 | DX | `/dx` | Routen | `/routes` |
 | Discovery | `/discovery` | TRACE | `/trace` |
 | Noise Floor | `/noise` | MeshLive | `/meshlive` |
+| Dashboard | `/dashboard` | | |
 
 Direktlinks wie `/channels/Public` öffnen den jeweiligen Kanal. Der Name
 muss der Konfiguration einschließlich Groß- und Kleinschreibung entsprechen.
@@ -1148,6 +1149,27 @@ ausgeliefert, ohne CDN oder Build-Schritt. Nur die Kartenkacheln werden beim
 Öffnen des Map-Tabs direkt von `tile.openstreetmap.org` geladen und benötigen
 eine Internetverbindung. Quellen: [Leaflet-Dokumentation](https://leafletjs.com/reference.html)
 und [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/).
+
+### Netzwerk-Dashboard
+
+Der Tab **Dashboard** unter `/dashboard` kombiniert drei Datenquellen.
+
+- **Archiv** zählt sichtbare Empfänge einschließlich Wiederholungen in den
+  letzten 2, 6 oder 24 Stunden bis zur letzten vollen Minute laut Browser.
+  Die 24 Balken entsprechen jeweils 5, 15 oder 60 Minuten. Die beiden
+  Summen vergleichen die erste mit der zweiten Hälfte desselben Zeitraums.
+  Einen Balken wählen und über „Im Archiv öffnen“ die Empfänge untersuchen.
+  Bei einer fehlgeschlagenen Abfrage bleibt ein vorhandener Stand mit
+  Zeitangabe sichtbar. Ohne Daten erscheint ein Gedankenstrich.
+- **Observer** zählt Stationen mit ID und Kontakt vor weniger als 15 Minuten.
+  Die Liste zeigt bis zu acht zuletzt gehörte Stationen der letzten 24 Stunden.
+- **Live** zeigt die Paketgruppen im ungefilterten Puffer, je Gruppe den Typ
+  des neuesten Empfangs und getrennt davon RX- und Archivzähler seit Start.
+  Die Anzeige weist auf getrennte Verbindungen und verworfene Daten hin.
+
+Die Live-Auswertung läuft im sichtbaren Dashboard alle zwei Sekunden, die
+Archivabfrage einmal pro Minute sowie beim Zeitraumwechsel. „Ansicht pausieren“
+hält die Anzeige an. Ausbleibende Meldungen allein belegen keinen Funkausfall.
 
 ### Observer-Status
 

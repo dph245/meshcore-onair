@@ -525,7 +525,7 @@ def index():
 
 # Serve only known desktop links. Unknown URLs must still return 404.
 DESKTOP_TABS = (
-    "live", "raw", "observer-status", "observers", "repeaters", "channels",
+    "live", "raw", "dashboard", "observer-status", "observers", "repeaters", "channels",
     "archive", "nodes", "map", "neighbors", "rf-neighbors", "prefix-explorer",
     "dx", "routes", "discovery", "trace", "noise", "meshlive",
 )

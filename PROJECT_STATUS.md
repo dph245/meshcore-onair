@@ -2,6 +2,20 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 14 – Netzwerk-Dashboard
+
+Stand 17.12.2026. Der neue Desktop-Tab `/dashboard` zeigt archivierte
+Empfänge über 2, 6 oder 24 Stunden, Observer-Kontakte, Pakettypen im
+Live-Puffer und Betriebszähler. Die Balken verlinken auf die Archivsuche.
+Bestehende öffentliche Zeitverteilung und WebSocket-Daten werden verwendet.
+Kein zusätzlicher Datenpfad, kein Schemawechsel. Sprint 9 läuft parallel.
+
+324 Python-Tests und 18 Deno-Skripte bestanden. Chromium prüfte alle 19
+Direktlinks, neun Fenstergrößen und mit lokalen Testdaten beide Themes,
+Zeitfenster, Archivwechsel, Pause, leere Ergebnisse und Fehlerzustände.
+Keine Messung am Produktivarchiv. Die bekannten SQLite-ResourceWarnings
+in der Admin-Historie traten weiterhin auf.
+
 ## Sprint 13 – Kartenintegration
 
 Stand 17.12.2026. Die Desktop-Karte bietet eine Auswahl mit Public Key,

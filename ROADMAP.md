@@ -29,8 +29,8 @@ Der jeweilige Umsetzungs- und Teststand steht in [PROJECT_STATUS.md](PROJECT_STA
 
 ## Sprints 9 bis 16
 
-Stand 17.12.2026 sind die Sprints 10 bis 12 abgeschlossen. Sprint 13 läuft
-parallel zu den mobilen Praxistests aus Sprint 9. Sprints 14 bis 16 sind geplant.
+Stand 17.12.2026 sind die Sprints 10 bis 13 abgeschlossen. Sprint 14 läuft
+parallel zu den mobilen Praxistests aus Sprint 9. Sprints 15 und 16 sind geplant.
 
 | Sprint | Ziel | Umfang |
 | --- | --- | --- |

@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive-model.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><link rel="stylesheet" href="/static/channels.css"><script src="/static/channels.js" defer></script><script src="/static/app.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MeshCore OnAir</title><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css"><link rel="stylesheet" href="/static/style.css"><script src="/static/vendor/leaflet/leaflet.js" defer></script><script src="/static/map-visibility.js" defer></script><script src="/static/map.js" defer></script><script src="/static/trace-map.js" defer></script><script src="/static/trace-links.js" defer></script><script src="/static/distance.js" defer></script><script src="/static/noise.js" defer></script><script src="/static/repeaters.js" defer></script><script src="/static/observers.js" defer></script><script src="/static/routes.js" defer></script><script src="/static/discovery.js" defer></script><script src="/static/trace.js" defer></script><script src="/static/meshlive-effects.js" defer></script><script src="/static/meshlive-model.js" defer></script><script src="/static/meshlive.js" defer></script><script src="/static/rf-neighbors.js" defer></script><script src="/static/prefix-explorer.js" defer></script><link rel="stylesheet" href="/static/channels.css"><script src="/static/channels.js" defer></script><script src="/static/dashboard.js" defer></script><script src="/static/app.js" defer></script></head>
 <body>
 <header><h1>MeshCore <span>OnAir</span></h1><span id="connection" role="status">WebSocket verbindet …</span><button id="theme-toggle" class="ui-control" type="button" aria-pressed="false">Lightmode</button></header>
 <div class="toolbar"><span id="counts">Warte auf RX-Pakete …</span><button id="pause" class="ui-control ui-control-primary" type="button" aria-pressed="false">Ansicht pausieren</button></div>
 <div class="tabs ui-tabs" role="tablist" aria-label="Ansichten">
 <a id="tab-live" href="/live" role="tab" aria-controls="panel-live" aria-selected="true">Live</a>
 <a id="tab-raw" href="/raw" role="tab" aria-controls="panel-raw" aria-selected="false" tabindex="-1">Rohdaten</a>
+<a id="tab-dashboard" href="/dashboard" role="tab" aria-controls="panel-dashboard" aria-selected="false" tabindex="-1">Dashboard</a>
 <a id="tab-observer-status" href="/observer-status" role="tab" aria-controls="panel-observer-status" aria-selected="false" tabindex="-1">Observer</a>
 <a id="tab-observers" href="/observers" role="tab" aria-controls="panel-observers" aria-selected="false" tabindex="-1">Observer A / B</a>
 <a id="tab-repeaters" href="/repeaters" role="tab" aria-controls="panel-repeaters" aria-selected="false" tabindex="-1">Repeater</a>
@@ -25,6 +26,32 @@
 <a id="tab-meshlive" href="/meshlive" role="tab" aria-controls="panel-meshlive" aria-selected="false" tabindex="-1">MeshLive</a>
 </div>
 <main>
+<section id="panel-dashboard" class="ui-panel" role="tabpanel" aria-labelledby="tab-dashboard" tabindex="0" hidden>
+<div class="dash-heading"><h2>Netzwerk-Dashboard</h2><span id="dash-stream" role="status">Warte auf Daten …</span>
+<label>Zeitraum <select class="ui-control" id="dash-period">
+<option value="2">2 Stunden</option><option value="6">6 Stunden</option><option value="24" selected>24 Stunden</option>
+</select></label></div>
+<div class="dash-stats">
+<div>Archivierte Empfänge<strong id="dash-total">—</strong><small id="dash-window">Inklusive Wiederholungen</small></div>
+<div>Aktive Observer<strong id="dash-active">—</strong><small id="dash-contacts">Kontakt unter 15 Minuten</small></div>
+<div>Paketgruppen<strong id="dash-groups">—</strong><small id="dash-buffer">Im Live-Puffer</small></div>
+<div>RX seit Start<strong id="dash-received">—</strong><small id="dash-saved">OnAir-Empfang</small></div>
+</div>
+<p id="dash-warning" role="alert" hidden></p>
+<section class="dash-card">
+<div class="dash-heading"><h3>Empfänge im Zeitverlauf</h3><span id="dash-trend"></span></div>
+<p id="dash-status" role="status">Archiv wird geladen …</p>
+<div id="dash-chart" role="group" aria-label="Zeitfenster auswählen"></div>
+<div id="dash-axis"></div>
+<div class="dash-heading"><span id="dash-range" aria-live="polite"></span><a id="dash-archive" hidden>Im Archiv öffnen →</a></div>
+</section>
+<div class="dash-bottom">
+<section class="dash-card"><div class="dash-heading"><h3>Observer-Kontakte</h3><a href="/observer-status">Observer →</a></div>
+<p>Bis zu 8 zuletzt gehörte Stationen · 24 Stunden · Ortszeit</p><div id="dash-stations"></div></section>
+<section class="dash-card"><div class="dash-heading"><h3>Pakettypen</h3><a href="/live">Live →</a></div>
+<p>Live-Puffer · je Gruppe der neueste Empfang</p><div id="dash-types"></div></section>
+</div>
+</section>
 <section id="panel-trace" class="archive" role="tabpanel" aria-labelledby="tab-trace" tabindex="0" hidden>
 <h2>TRACE · Messungen und Routen</h2>
 <div id="trace-views" class="map-toolbar" aria-label="TRACE-Ansicht">
