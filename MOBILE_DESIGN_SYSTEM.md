@@ -54,6 +54,19 @@ Die Theme-Auswahl kennzeichnet den aktiven Wert zusätzlich mit Haken und
 `aria-pressed`. Systemänderungen gelten nur bei „Wie auf dem Gerät“.
 Ohne verfügbaren Browserspeicher gilt die Wahl bis zum Neuladen.
 
+## Startbildschirm und Verbindungsabbrüche
+
+Das [Manifest](static/mobile/manifest.webmanifest) verwendet den Kanalstart
+`/mobile`. Das App-Symbol greift die Signalbalken aus der Kopfzeile auf.
+Die Browserfarbe folgt der aktiven Darstellung. Im schmalen Querformat
+stehen Symbol und Text nebeneinander, mit mindestens 44 px Bedienhöhe.
+Unter „Mehr“ stehen das Installationsangebot oder Hinweise zum Browsermenü.
+
+Die Kanalliste lädt Karte, Mesh-Modell, Mesh-Animation und Archivrecherche
+erst beim Öffnen der jeweiligen Ansicht. Bei einem Ladefehler ist ein neuer
+Versuch möglich. Der [Service Worker](static/mobile/worker.js) behandelt nur
+mobile Navigation. Er hält keine Kopien öffentlicher Empfangsdaten vor.
+
 ## Abnahme
 
 Mit temporärem Archiv die Touch-Abläufe in beiden Themes bei 360, 393 und
@@ -68,4 +81,12 @@ PYTHONPATH=. .venv/bin/python tests/browser_mobile_packets.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_map.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_mesh.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_search.py
+PYTHONPATH=. .venv/bin/python tests/browser_mobile_pwa.py
 ```
+
+
+Auf einem Smartphone zusätzlich Installation über HTTPS, Start vom Symbol,
+App-Wechsel und Wiederaufnahme prüfen. Bei Netzverlust offline neu starten
+und nach Wiederverbindung erneut laden. Karten und Suchdialoge im Hoch- und
+Querformat mit Bildschirmtastatur testen. Für Messungen von Datenvolumen und
+Akkuverbrauch identische Zeiträume mit vergleichbarer Netzaktivität wählen.

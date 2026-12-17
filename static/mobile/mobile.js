@@ -493,6 +493,37 @@
     view.section.querySelector(selector).focus({ preventScroll: true });
   }
 
+  // Keep the content-versioned URLs from the HTML. A failed module can be retried.
+  const features = new Map();
+  function featureScript(name) {
+    if (!features.has(name)) {
+      const template = document.querySelector('#mobile-features').content;
+      const script = document.createElement('script');
+      script.src = template.querySelector('script[src^="/static/' + name + '.js"]').src;
+      features.set(name, new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = () => {
+          features.delete(name);
+          script.remove();
+          reject(new Error(name));
+        };
+        document.head.append(script);
+      }));
+    }
+    return features.get(name);
+  }
+
+  function loadFeature(view, names, start) {
+    screen.replaceChildren(notice('Ansicht wird geladen …'));
+    screen.scrollTop = 0;
+    Promise.all(names.map(featureScript)).then(() => {
+      if (current === view) start();
+    }, () => {
+      if (current === view) screen.replaceChildren(notice('Ansicht nicht verfügbar.',
+        () => loadFeature(view, names, start)));
+    });
+  }
+
   function loadLeaflet() {
     if (leafletAssets) return leafletAssets;
     const template = document.querySelector('#leaflet-assets').content;
@@ -840,7 +871,7 @@
       if (!restore && previous.channel && !previous.message && archives.has(previous.channel)) {
         previous.archive.scroll = screen.scrollTop;
       }
-      if (!previous.channel && !previous.menu && !previous.live && !previous.networkMap) channelScroll = screen.scrollTop;
+      if (!previous.channel && !previous.menu && !previous.live && !previous.mesh && !previous.networkMap) channelScroll = screen.scrollTop;
     }
 
     const archive = channel ? archives.get(channel) : null;
@@ -855,7 +886,7 @@
     const live = location.pathname === '/mobile/live';
     view.mesh = location.pathname === '/mobile/meshlive';
     // Each delta consumer needs its own initial snapshot, including Live ↔ Mesh.
-    if (previous && (Boolean(previous.live) !== (live || view.mesh) || previous.mesh !== view.mesh)) {
+    if (previous && (Boolean(previous.live || previous.mesh) !== (live || view.mesh) || previous.mesh !== view.mesh)) {
       disconnect('Verbinden …');
       reconnectDelay = 1000;
       queueMicrotask(connect);
@@ -872,8 +903,16 @@
       title.hidden = false;
       title.textContent = view.mesh ? 'Mesh Live' : live ? 'Live' : 'Karte';
       if (live) view.live = mobilePacketMonitor(screen, view.controller.signal, node, action);
-      else if (view.mesh) view.live = mobileMesh(screen, view.controller.signal, node, action, loadLeaflet);
-      else mobileNetworkMap(screen, view.controller.signal, node, action, loadLeaflet);
+      else if (view.mesh) {
+        const start = () => {
+          view.live = mobileMesh(screen, view.controller.signal, node, action, loadLeaflet);
+          connect();
+        };
+        // A policy refresh delivers its snapshot synchronously to the replacement view.
+        if (typeof mobileMesh === 'function' && typeof MeshLiveModel === 'function') start();
+        else loadFeature(view, ['meshlive-model', 'mobile/mesh'], start);
+      } else loadFeature(view, ['mobile/map'], () =>
+        mobileNetworkMap(screen, view.controller.signal, node, action, loadLeaflet));
       return;
     }
     if (view.menu) {
@@ -883,7 +922,7 @@
         brand.hidden = true;
         back.hidden = title.hidden = false;
         title.textContent = 'Archiv';
-        mobileArchive(screen, view.controller.signal, node, action);
+        loadFeature(view, ['mobile/archive'], () => mobileArchive(screen, view.controller.signal, node, action));
       } else showMenu();
       return;
     }
@@ -949,7 +988,7 @@
   }
 
   function needsSync(view) {
-    if (view.menu || view.live || view.networkMap) return false;
+    if (view.menu || view.live || view.mesh || view.networkMap) return false;
     if (view.channel) {
       const { archive } = view;
       return archive.liveCursor && (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)
@@ -1174,7 +1213,7 @@
   }
 
   function connect() {
-    if (socket || document.hidden || !pageActive || !navigator.onLine) return;
+    if ((current.mesh && !current.live) || socket || document.hidden || !pageActive || !navigator.onLine) return;
     clearTimeout(reconnectTimer);
     setConnection('Verbinden …');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1206,6 +1245,7 @@
   function applyTheme() {
     const dark = theme ? theme === 'dark' : systemTheme.matches;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]').content = dark ? '#182327' : '#ffffff';
     for (const option of screen.querySelectorAll('[data-theme-choice]')) {
       option.setAttribute('aria-pressed', option.dataset.themeChoice === theme);
     }
@@ -1230,6 +1270,43 @@
     render();
   }
 
+  const standalone = matchMedia('(display-mode: standalone)');
+  let installPrompt, installed = standalone.matches || navigator.standalone;
+  const installBox = node('section', 'install-box');
+  function installStatus() {
+    installBox.replaceChildren(node('h2', '', 'Startbildschirm'));
+    if (installed || standalone.matches) {
+      installBox.append(node('p', '', 'OnAir Mobile ist als App geöffnet oder installiert.'));
+    } else if (!window.isSecureContext) {
+      installBox.append(node('p', '', 'Öffne OnAir Mobile über HTTPS, um die App zu installieren.'));
+    } else if (installPrompt) {
+      installBox.append(action('OnAir installieren', async () => {
+        const prompt = installPrompt;
+        installPrompt = null;
+        installStatus();
+        try { await prompt.prompt(); } catch { /* Browser menu remains available. */ }
+      }, 'install-app'));
+    } else {
+      installBox.append(node('p', '', 'Im Browsermenü „App installieren“ oder „Zum Startbildschirm hinzufügen“ wählen. Auf dem iPhone in Safari zuerst „Teilen“ öffnen.'));
+    }
+    installBox.append(node('p', '', 'Für aktuelle Daten ist eine Verbindung zu OnAir erforderlich.'));
+  }
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    installStatus();
+  });
+  window.addEventListener('appinstalled', () => {
+    installed = true;
+    installPrompt = null;
+    installStatus();
+  });
+  if (window.isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/mobile/worker.js', {scope: '/mobile'}).catch(() => {
+      // The online interface remains usable when service workers are disabled.
+    });
+  }
+
   function showMenu() {
     const settings = location.pathname === '/mobile/settings';
     brand.hidden = true;
@@ -1247,7 +1324,8 @@
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
       panel.append(action('Archiv', () => openSection('archive'), 'menu-archive'),
-        action('Einstellungen', () => openSection('settings'), 'menu-link'));
+        action('Einstellungen', () => openSection('settings'), 'menu-link'), installBox);
+      installStatus();
     }
     screen.replaceChildren(panel);
     screen.scrollTop = 0;
@@ -1277,7 +1355,7 @@
     } else history.back();
   });
   channelsTab.addEventListener('click', () => {
-    if (current.menu || current.live || current.networkMap) openSection('channels');
+    if (current.menu || current.live || current.mesh || current.networkMap) openSection('channels');
     else if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
   });
   window.addEventListener('popstate', event =>

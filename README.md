@@ -198,6 +198,20 @@ Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
 Geräteeinstellung setzen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
 
+**Zum Startbildschirm hinzufügen**. OnAir über HTTPS unter `/mobile` öffnen.
+Unter „Mehr“ erscheint „OnAir installieren“, sobald der Browser die Installation
+anbietet. Alternativ das Browsermenü verwenden. Auf dem iPhone in Safari
+„Teilen“ und „Zum Home-Bildschirm“ wählen. OnAir startet mit der Kanalliste.
+Das Manifest bietet zusätzlich Direktzugriffe auf Live, Karte, Mesh Live und
+Archiv für unterstützende Systeme.
+
+Der Service Worker unter `/mobile/worker.js` liefert nach erfolgreicher
+Registrierung bei Netzwerkausfall eine Hinweisseite mit „Erneut versuchen“.
+Er legt keine Daten im Cache Storage ab. Für Archiv, Karte und Live-Daten
+ist eine Verbindung erforderlich. Beim Deployment müssen der Proxy und die
+HTTPS-Konfiguration auch `/mobile/manifest.webmanifest`, `/mobile/worker.js`
+und den Antwortheader `Service-Worker-Allowed: /mobile` durchlassen.
+
 **Mobiles Archiv** unter „Mehr → Archiv“ oder `/mobile/archive` durchsucht
 einzelne Empfänge. „Suchen“ ohne Eingabe zeigt die neuesten Empfänge.
 Mit einem Suchbegriff lassen sich Text, Node, Hop oder Hash finden. Unter

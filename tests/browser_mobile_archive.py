@@ -206,12 +206,11 @@ def exercise(browser, worker, width, height, scheme):
     expect(page.locator('#bar-title')).to_have_text('Empfangsdetails')
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
-    assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/live.js', '/static/mobile/archive.js',
-                    '/static/meshlive-model.js', '/static/mobile/mesh.js',
-                    '/static/mobile/map.js', '/static/map-visibility.js', '/static/mobile/mobile.css',
+    assert seen - {'/static/mobile/icon-192.png'} == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/live.js',
+                    '/static/map-visibility.js', '/static/mobile/mobile.css',
                     '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
-                    '/api/archive/messages/55/propagation'}
+                    '/api/archive/messages/55/propagation'}, seen
     page.goto(URL + '/mobile/settings')
     expect(page.locator('[aria-pressed=true]')).to_have_text('Hell' if scheme == 'dark' else 'Dunkel')
     page.get_by_role('button', name='Wie auf dem Gerät').tap()

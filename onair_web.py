@@ -540,6 +540,18 @@ def channel_index(channel: str):
     return index_response(STATIC)
 
 
+@app.get("/mobile/worker.js", include_in_schema=False)
+def mobile_worker():
+    return Response((STATIC / 'mobile' / 'worker.js').read_bytes(), media_type='text/javascript',
+                    headers={'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/mobile'})
+
+
+@app.get("/mobile/manifest.webmanifest", include_in_schema=False)
+def mobile_manifest():
+    return Response((STATIC / 'mobile' / 'manifest.webmanifest').read_bytes(),
+                    media_type='application/manifest+json', headers={'Cache-Control': 'no-cache'})
+
+
 @app.get("/mobile/archive", include_in_schema=False)
 @app.get("/mobile/meshlive", include_in_schema=False)
 @app.get("/mobile/map", include_in_schema=False)

@@ -1,0 +1,23 @@
+{
+  "name": "OnAir Mobile",
+  "short_name": "OnAir",
+  "description": "MeshCore-Kanäle, Live-Empfänge und Netzkarte",
+  "lang": "de",
+  "id": "/mobile",
+  "start_url": "/mobile",
+  "scope": "/mobile",
+  "display": "standalone",
+  "background_color": "#103337",
+  "theme_color": "#103337",
+  "icons": [
+    {"src": "/static/mobile/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/mobile/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/static/mobile/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Live-Pakete", "url": "/mobile/live"},
+    {"name": "Netzkarte", "url": "/mobile/map"},
+    {"name": "Mesh Live", "url": "/mobile/meshlive"},
+    {"name": "Archiv", "url": "/mobile/archive"}
+  ]
+}

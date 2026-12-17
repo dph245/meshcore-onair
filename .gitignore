@@ -95,3 +95,4 @@ tests/*
 !tests/browser_mobile_map.py
 !tests/browser_mobile_mesh.py
 !tests/browser_mobile_search.py
+!tests/browser_mobile_pwa.py

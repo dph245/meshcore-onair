@@ -144,7 +144,8 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b'Testdaten', mobile_body)
         self.assertEqual(
             set(re.findall(rb'(?:src|href)="(/static/[^?"]+)', mobile_body)),
-            {b'/static/mobile/mobile.css', b'/static/mobile/mobile.js', b'/static/mobile/live.js', b'/static/mobile/archive.js',
+            {b'/static/mobile/icon-180.png', b'/static/mobile/icon-192.png',
+             b'/static/mobile/mobile.css', b'/static/mobile/mobile.js', b'/static/mobile/live.js', b'/static/mobile/archive.js',
              b'/static/meshlive-model.js', b'/static/mobile/mesh.js',
              b'/static/mobile/map.js', b'/static/map-visibility.js',
              b'/static/vendor/leaflet/leaflet.css', b'/static/vendor/leaflet/leaflet.js'},
@@ -155,6 +156,8 @@ class AssetTests(unittest.IsolatedAsyncioTestCase):
         urls = set(re.findall(r'(?:src|href)="(/static/[^\"]+)"', '\n'.join(pages)))
         expected = {p.relative_to(onair_web.STATIC).as_posix() for p in onair_web.STATIC.rglob('*')
                     if p.suffix in ('.css', '.js')}
+        expected.remove('mobile/worker.js')  # served directly at /mobile/worker.js
+        urls = {url for url in urls if urlsplit(url).path.endswith(('.css', '.js'))}
         self.assertEqual({urlsplit(url).path.removeprefix('/static/') for url in urls}, expected)
         for url in urls:
             status, headers, body = await request(onair_web.app, url)

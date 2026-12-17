@@ -2,6 +2,25 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 8 – Mobile Installation und Bedienung
+
+Stand 17.12.2026. [OnAir Mobile](static/mobile/index.html) mit Manifest,
+App-Symbolen, Startbildschirm-Aktionen und Installationsangebot unter Mehr.
+Der Service Worker liefert eine Offline-Hinweisseite ohne eigenen Datencache.
+Die Kanalliste lädt drei statt sieben Skripte. Unkomprimierte JavaScript-Größe
+beim Start von `/mobile` gegenüber `c0748a8` von 113 408 auf 72 242 Byte
+gesunken (−36,3 %). Das betrifft die initialen Skripte, keine Messung von
+Mobilfunkverkehr oder Ladezeit. Kompaktere Navigation im Querformat.
+
+322 Python-Tests und sieben mobile Chromium-Skripte bestanden.
+Der [PWA-Test](tests/browser_mobile_pwa.py) nutzte ein temporäres reguläres
+Chromium-Profil, einen lokalen Server mit deaktiviertem MQTT-Start und
+temporäres SQLite. Chromium meldete keine Installationshindernisse. Geprüft
+wurden Manifest, Icons, Direktzugriffe, Service-Worker-Bereich, Offline-Start,
+Nachladen nach Verbindungsfehler und Rückkehr ins Archiv.
+Kein Android-Gerät über ADB verbunden. Installation auf einem Smartphone,
+öffentlicher HTTPS-Proxy und Verbrauchsmessungen am Gerät bleiben offen.
+
 ## Observer-Schlüssel im Archiv und Repeater-Tab
 
 Stand 17.12.2026. Vollständige 64-stellige Hex-Schlüssel erscheinen in
