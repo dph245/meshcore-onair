@@ -28,6 +28,42 @@ const radioParameterMaxAge = 24 * 60 * 60 * 1000;
 const observerRadioFields = ['frequency_hz', 'bandwidth_hz', 'spreading_factor', 'coding_rate'];
 const radioNumber = new Intl.NumberFormat('de-DE', {maximumFractionDigits: 6, useGrouping: false});
 
+const observerPair = new Set();
+
+function filterObserverCards() {
+  const search = document.getElementById('observer-search').value.trim().toLowerCase();
+  const contact = document.getElementById('observer-contact').value;
+  const profile = document.getElementById('observer-profile').value;
+  let visible = 0, active = 0;
+  for (const [id, row] of observerStatusRows) {
+    const hidden = !row.search.includes(search) || (contact && contact !== row.contact) ||
+      (profile && profile !== row.profileState);
+    if (row.element.hidden !== Boolean(hidden)) row.element.hidden = Boolean(hidden);
+    if (!hidden) visible++;
+    if (row.contact === 'active') active++;
+    const checked = observerPair.has(id);
+    const disabled = !id || (!checked && observerPair.size === 2);
+    if (row.pick.disabled !== disabled) row.pick.disabled = disabled;
+    if (row.pick.checked !== checked) row.pick.checked = checked;
+    const label = checked ? (id === observerPair.values().next().value ? 'Observer A' : 'Observer B')
+      : id ? 'Vergleichen' : 'Ohne Observer-ID';
+    if (row.pickLabel.textContent !== label) row.pickLabel.textContent = label;
+  }
+  const total = observerStatusRows.size;
+  const counts = document.getElementById('observer-totals');
+  const summary = `${visible} von ${total} angezeigt · ${active} aktiv · ${total - active} offline`;
+  if (counts.textContent !== summary) counts.textContent = summary;
+  const button = document.getElementById('observer-compare');
+  const caption = `Archivvergleich · ${observerPair.size}/2`;
+  if (button.textContent !== caption) button.textContent = caption;
+  if (button.disabled !== (observerPair.size !== 2)) button.disabled = observerPair.size !== 2;
+  const empty = document.getElementById('observer-status-empty');
+  if (empty.hidden !== (visible > 0)) empty.hidden = visible > 0;
+  const message = total ? 'Keine passenden Observer. Suche oder Filter ändern.'
+    : 'Kein Observer-Kontakt in den letzten 24 Stunden.';
+  if (empty.textContent !== message) empty.textContent = message;
+}
+
 function renderObserverStatus(activity, readings, radios, connected, now = Date.now()) {
   const container = document.getElementById('observer-status-list');
   const observers = new Map();
@@ -37,16 +73,18 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
       observers.set(id, {origin: contact.origin, offline: age >= observerActivityLimits.activeMs});
     }
   }
-  const empty = document.getElementById('observer-status-empty');
-  const hasObservers = observers.size > 0;
-  if (empty.hidden !== hasObservers) empty.hidden = hasObservers;
+  const hint = document.getElementById('observer-hint');
+  const note = connected ? 'Zwei Stationen für den A/B-Vergleich auswählen. Der Kontaktstatus bezieht sich auf die letzte Beobachtung.'
+    : 'Datenstrom unterbrochen · Kontaktstatus nach letztem bekannten Stand.';
+  if (hint.textContent !== note) hint.textContent = note;
   for (const [id, row] of observerStatusRows) {
     if (!observers.has(id)) {
       row.element.remove();
       observerStatusRows.delete(id);
+      observerPair.delete(id);
     }
   }
-  if (!observers.size) return;
+  if (!observers.size) return filterObserverCards();
 
   const latestNoise = new Map();
   for (const reading of readings) {
@@ -79,22 +117,52 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
       const sf = text('strong', '');
       const rate = text('span', '');
       profile.append(band, sf, rate);
-      element.append(label, noiseReading, profile);
+      const badge = text('span', '', 'observer-badge');
+      const info = text('details', '', 'observer-info');
+      const contactTime = text('div', '');
+      const values = text('div', '');
+      info.append(text('summary', 'Messzeiten und Funkdaten'), contactTime, values);
+      const choice = text('label', '', 'observer-choice');
+      const pick = text('input', '');
+      pick.type = 'checkbox';
+      const pickLabel = text('span', '');
+      choice.append(pick, pickLabel);
+      pick.addEventListener('change', () => {
+        if (pick.checked && observerPair.size < 2) observerPair.add(id);
+        else observerPair.delete(id);
+        filterObserverCards();
+      });
+      element.append(badge, label, noiseReading, profile, info, choice);
       container.append(element);
-      row = {element, label, noiseReading, band, sf, rate};
+      row = {element, label, noiseReading, band, sf, rate, badge, info, contactTime, values, pick, pickLabel};
+      info.addEventListener('toggle', () => {
+        if (info.open) contactTime.textContent = row.contactText;
+      });
       observerStatusRows.set(id, row);
     }
-    const signature = [radio, aged, noise, noiseAt, observer.origin, connected, offline];
+    const last = activity[id].last_contact;
+    if (row.last !== last) {
+      row.last = last;
+      row.contactText = `Letzter Kontakt · ${new Date(last * 1000).toLocaleString('de-DE')}`;
+      if (row.info.open) row.contactTime.textContent = row.contactText;
+    }
+    const signature = [radio, aged, noise, noiseAt, reading?.received_at, observer.origin, connected, offline];
     if (row.signature?.every((value, index) => value === signature[index])) continue;
     row.signature = signature;
     row.element.classList.toggle('observer-offline', offline);
     const fields = radio?.profile || {};
     const hasRadio = observerRadioFields.some(field => fields[field] != null);
+    row.search = observerLabel(observer).toLowerCase();
+    row.contact = offline ? 'offline' : 'active';
+    row.profileState = radio?.ambiguous ? 'conflict' : aged ? 'aged' : !hasRadio ? 'unknown'
+      : observerRadioFields.every(field => fields[field] != null && radio.field_times[field] != null) ? 'complete' : 'partial';
+    const badge = offline ? 'Offline · ab 15 min' : 'Aktiv · unter 15 min';
+    if (row.badge.textContent !== badge) row.badge.textContent = badge;
     const suffix = radio?.ambiguous ? ' · widersprüchlich' : aged ? ' · veraltet'
       : hasRadio && !connected ? ' · zuletzt gemeldet' : '';
     const freq = fields.frequency_hz == null ? 'Frequenz —' : `${radioNumber.format(fields.frequency_hz / 1e6)} MHz`;
     const bw = fields.bandwidth_hz == null ? 'BW —' : `BW ${radioNumber.format(fields.bandwidth_hz / 1e3)} kHz`;
-    const label = observerLabel(observer, true);
+    const label = observerLabel({...observer, origin_id: observerDisplayId(observer.origin_id)}, true);
     const band = hasRadio ? `${freq} · ${bw} · ` : `Funkprofil unbekannt${suffix}`;
     const sf = hasRadio ? `SF${fields.spreading_factor ?? ' —'}` : '';
     const rate = hasRadio ? ` · CR ${fields.coding_rate == null ? '—' : '4/' + fields.coding_rate}${suffix}` : '';
@@ -115,9 +183,23 @@ function renderObserverStatus(activity, readings, radios, connected, now = Date.
       if (fields.preamble_length != null) details.push(`Präambel ${fields.preamble_length} Symbole`);
       if (fields.sync_word != null) details.push(`Sync Word 0x${fields.sync_word.toString(16).toUpperCase()}`);
     }
+    const extra = [observerDisplayId(id) || 'Ohne Observer-ID'];
+    if (reading?.status_at) extra.push(`Noise Floor · Quellzeit ${new Date(reading.status_at).toLocaleString('de-DE')}`);
+    if (reading?.received_at) extra.push(`Noise Floor · OnAir-Empfang ${new Date(reading.received_at).toLocaleString('de-DE')}`);
+    if (radio) {
+      const labels = ['Frequenz', 'Bandbreite', 'SF', 'CR'];
+      observerRadioFields.forEach((field, index) => {
+        const stamp = radio.field_times[field];
+        if (stamp != null) extra.push(`${labels[index]} gemeldet · ${new Date(stamp * 1000).toLocaleString('de-DE')}`);
+      });
+      extra.push(...details.slice(noiseAt ? 4 : 3));
+    }
+    const detailText = extra.join('\n');
+    if (row.values.textContent !== detailText) row.values.textContent = detailText;
     const title = details.join(' · ');
     if (row.element.title !== title) row.element.title = title;
   }
+  filterObserverCards();
 }
 
 function noiseSeries(samples) {

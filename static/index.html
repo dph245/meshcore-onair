@@ -147,7 +147,15 @@
 <pre id="raw-output" class="ui-scroll-surface" tabindex="0" aria-label="Echtzeit-Pakete wie im Terminal">Noch keine RX-Pakete empfangen.</pre>
 </section>
 <section id="panel-observer-status" class="archive ui-panel" role="tabpanel" aria-labelledby="tab-observer-status" tabindex="0" hidden>
-<h2>Observer-Status</h2>
+<div class="observer-heading"><h2>Observer-Status</h2><span id="observer-totals"></span></div>
+<div class="observer-tools ui-filters">
+<label>Suche <input type="search" class="ui-control" id="observer-search" placeholder="Name oder Observer-ID" maxlength="128" aria-controls="observer-status-list"></label>
+<label>Kontakt <select id="observer-contact" class="ui-control"><option value="">Letzte 24 Stunden</option><option value="active">Aktiv · unter 15 min</option><option value="offline">Offline · ab 15 min</option></select></label>
+<label>Funkprofil <select id="observer-profile" class="ui-control"><option value="">Alle Profile</option><option value="complete">Vollständig und aktuell</option><option value="partial">Unvollständig</option><option value="unknown">Unbekannt</option><option value="aged">Veraltet</option><option value="conflict">Widersprüchlich</option></select></label>
+<button class="ui-control" id="observer-clear" type="button">Zurücksetzen</button>
+<button class="ui-control ui-control-primary" id="observer-compare" type="button" disabled>Archivvergleich · 0/2</button>
+</div>
+<p class="muted" id="observer-hint">Zwei Stationen für den A/B-Vergleich auswählen. Der Kontaktstatus bezieht sich auf die letzte Beobachtung.</p>
 <p id="observer-status-empty" class="muted">Kein Observer-Kontakt in den letzten 24 Stunden.</p>
 <div id="observer-status-list"></div>
 </section>

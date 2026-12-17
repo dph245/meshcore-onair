@@ -2,6 +2,19 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 11 – Observer und A/B-Vergleich
+
+Stand 17.12.2026. Suche nach Name und ID, Kontakt- und Profilfilter,
+aufklappbare Messzeiten und direkte Paarwahl im Observer-Tab.
+Archivvergleich mit Gesamtzahlen für gemeinsame und einseitige Empfänge.
+Vollständige HEX-IDs werden bei der Auswertung zusammengeführt. Kurze IDs,
+Rohdaten, WebSocket-Format und Archivschema bleiben unverändert.
+
+324 Python-Tests bestanden (ResourceWarning zu SQLite-Verbindungen in der
+Admin-Historie). Deno für Observer und Noise sowie Chromium für Observer,
+Live-Rendering und responsive Oberfläche mit Testdaten bestanden. Kein
+Produktivtest. Mobile Praxistests aus Sprint 9 weiter offen.
+
 ## Sprint 10 – Repeater-Übersicht und Empfangsdetails
 
 Stand 17.12.2026. Erster Ausbauschritt mit lokaler Suche, Empfangsfilter,

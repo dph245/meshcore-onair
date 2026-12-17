@@ -304,7 +304,7 @@ def main():
         frame('delta', 2, receptions=[packet(808)], raw_packets=['resume'])
         check(page, "__sockets.at(-1).readyState === 3 && groups.get('HASH808').count === 1 && rawPackets.length === 2")
         page.wait_for_function('__sockets.length === 3')
-        assert 'SF8' not in page.locator('header').inner_text()
+        assert 'SF8' not in page.locator('body > header').inner_text()
         stamp = page.evaluate('Date.now() / 1000')
         reading = page.evaluate('({origin_id, origin}) => ({origin_id, origin, noise_floor:-115, received_at:new Date().toISOString()})',
                                 dict(origin_id='AB' * 32, origin='Gleicher Name'))
@@ -323,7 +323,7 @@ def main():
         tab.click()
         assert empty.is_visible()
         page.locator('#tab-live').click()
-        title_height = page.locator('header').bounding_box()['height']
+        title_height = page.locator('body > header').bounding_box()['height']
         latest_noise = [reading, dict(reading, origin_id='legacy', origin='Alt')]
         activity = {
             'ab' * 32: dict(origin='Gleicher Name', last_contact=int(stamp)),
@@ -333,8 +333,8 @@ def main():
         frame('snapshot', 1, groups=[], status=dict(noise_observers=latest_noise,
                                                     radio_observers=radios, observer_activity=activity))
         assert overview.locator('.observer-status-row').count() == 0
-        assert page.locator('header').bounding_box()['height'] == title_height
-        assert 'Gleicher Name' not in page.locator('header').inner_text()
+        assert page.locator('body > header').bounding_box()['height'] == title_height
+        assert 'Gleicher Name' not in page.locator('body > header').inner_text()
         tab.click()
         assert tab.get_attribute('aria-selected') == 'true' and empty.is_hidden()
         assert overview.locator('.observer-status-row').count() == 3

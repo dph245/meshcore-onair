@@ -1,5 +1,6 @@
 """Per-observer statistics; raw receptions remain in the packet archive."""
 from datetime import datetime
+from onair_observer_radio import PUBLIC_KEY
 from onair_repeaters import repeater_summary
 from onair_repeater_policy import registered_policy
 
@@ -41,14 +42,24 @@ def record_observer(db, packet):
         (token, identity, packet.get('rssi'), packet.get('snr'), received))
 
 
+def _comparison_id(key):
+    return key.lower() if key and PUBLIC_KEY.fullmatch(key) else key or None
+
+
 def observer_comparison(db):
     from onair_mqtt import node_label
     policy = registered_policy(db)
-    observers = [dict(origin_id=key or None, origin=name if key else None,
-                      last_seen=seen, count=count)
-                 for key, name, seen, count in db.execute(
-                     'SELECT origin_id,origin,last_seen,count FROM observers ORDER BY origin_id')
-                 if not policy.is_ignored(key)]
+    stations = {}
+    for key, name, seen, count in db.execute(
+            'SELECT origin_id,origin,last_seen,count FROM observers ORDER BY origin_id'):
+        if policy.is_ignored(key):
+            continue
+        identity = _comparison_id(key)
+        station = stations.setdefault(identity, dict(origin_id=identity, origin=None, last_seen=seen, count=0))
+        station['count'] += count
+        if seen >= station['last_seen']:
+            station.update(origin=name if identity else None, last_seen=seen)
+    observers = list(stations.values())
     rows = [dict(token=token, origin_id=key, count=count, best_rssi=rssi,
                  best_snr=snr, last_seen=seen)
             for token, key, count, rssi, snr, seen in db.execute('SELECT * FROM observer_receptions')]
@@ -72,7 +83,7 @@ def observer_comparison(db):
         item = by_token.get(row.pop('token'))
         if item is None or policy.is_ignored(row['origin_id']):
             continue
-        row['origin_id'] = row['origin_id'] or None
+        row['origin_id'] = _comparison_id(row['origin_id'])
         previous = next((r for r in item['observers'] if r['origin_id'] == row['origin_id']), None)
         if previous is None:
             item['observers'].append(row)

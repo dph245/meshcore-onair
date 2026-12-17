@@ -7,7 +7,7 @@ function observerLabel(packet, compact = false) {
   return packet.origin ? `${packet.origin} [${identity}]` : identity;
 }
 let observersLoading = false, observerData = null;
-let observerRendered, observerOptionsRendered, observerRenderedCount = 0;
+let observerRendered, observerOptionsRendered, observerRenderedCount = 0, observerCoverage = '';
 const observerEast = document.getElementById('observer-east');
 const observerWest = document.getElementById('observer-west');
 const observerFilter = document.getElementById('observer-filter');
@@ -23,7 +23,7 @@ function renderObservers() {
   const suffix = ` · ${unknown} RX ohne Observer-ID im Archiv · Aktualisierung alle 5 Sekunden`;
   const signature = JSON.stringify([observerData, east, west, observerFilter.value]);
   const unchanged = signature === observerRendered;
-  const showCount = count => { message.textContent = `${count} Nodes / Hop-Kennungen · Stand: ${new Date().toLocaleTimeString('de-DE')}` + suffix; };
+  const showCount = count => { message.textContent = `${count} Nodes / Hop-Kennungen · ${observerCoverage} · Stand: ${new Date().toLocaleTimeString('de-DE')}` + suffix; };
   if (!unchanged) result.replaceChildren();
   if (!east || !west || east === west) {
     observerRendered = signature;
@@ -39,11 +39,13 @@ function renderObservers() {
   head.append(headings); table.append(head);
   const body = text('tbody', '');
   let count = 0;
+  const coverage = {both: 0, east: 0, west: 0};
   for (const item of observerData.items) {
     const a = item.observers.find(o => o.origin_id === east);
     const b = item.observers.find(o => o.origin_id === west);
     if (!a && !b) continue;
     const visibility = a && b ? 'both' : a ? 'east' : 'west';
+    coverage[visibility]++;
     if (observerFilter.value !== 'all' && observerFilter.value !== visibility) continue;
     count++;
     const row = text('tr', '');
@@ -69,6 +71,7 @@ function renderObservers() {
   }
   table.append(body); result.append(table);
   observerRendered = signature;
+  observerCoverage = `Gesamt: ${coverage.both} gemeinsam · ${coverage.east} nur A · ${coverage.west} nur B`;
   observerRenderedCount = count;
   showCount(count);
 }
@@ -89,11 +92,11 @@ async function loadObservers() {
         select.firstChild.value = '';
         for (const observer of data.observers) {
           if (!observer.origin_id) continue;
-          const option = text('option', observerLabel(observer, true));
+          const option = text('option', observerLabel({...observer, origin_id: observerDisplayId(observer.origin_id)}, true));
           option.title = observerLabel(observer);
           option.value = observer.origin_id; select.append(option);
         }
-        select.value = selected;
+        select.value = /^[a-f0-9]{64}$/i.test(selected) ? selected.toLowerCase() : selected;
         if (select.selectedIndex < 0) select.value = '';
       }
       observerOptionsRendered = optionsSignature;
@@ -110,3 +113,30 @@ for (const select of [observerEast, observerWest, observerFilter]) select.addEve
   renderObservers();
 });
 setInterval(() => { if (!document.getElementById('panel-observers').hidden) loadObservers(); }, 5000);
+
+document.getElementById('observer-search').addEventListener('input', () => filterObserverCards());
+for (const id of ['observer-contact', 'observer-profile']) {
+  document.getElementById(id).addEventListener('change', () => filterObserverCards());
+}
+document.getElementById('observer-clear').addEventListener('click', () => {
+  for (const id of ['observer-search', 'observer-contact', 'observer-profile']) {
+    document.getElementById(id).value = '';
+  }
+  observerPair.clear();
+  filterObserverCards();
+});
+document.getElementById('observer-compare').addEventListener('click', () => {
+  const [east, west] = observerPair;
+  if (!east || !west) return;
+  observerSelection = {east, west};
+  observerEast.value = observerWest.value = '';
+  observerFilter.value = 'all';
+  observerOptionsRendered = null;
+  observerData = null;
+  observerRendered = null;
+  document.getElementById('observers-results').replaceChildren();
+  document.getElementById('observers-status').textContent = paused
+    ? 'Für den Archivvergleich die Ansicht fortsetzen.' : 'Archivvergleich wird geladen …';
+  try { localStorage.setItem('onair-observers', JSON.stringify(observerSelection)); } catch (_) {}
+  selectTab(document.getElementById('tab-observers'));
+});

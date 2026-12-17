@@ -27,6 +27,18 @@ class ObserverTests(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.path = Path(self.folder.name) / 'archive.sqlite3'
 
+    def test_comparison_merges_only_full_hex_keys(self):
+        archive = Archive(self.path)
+        key = 'ab' * 32
+        for observer, rssi in [(key, -91), (key.upper(), -74), ('ab', -100), ('AB', -110)]:
+            archive.accept(packet(observer, RSSI=rssi))
+        archive.close()
+        data = archive.observer_comparison()
+        self.assertEqual({o['origin_id']: o['count'] for o in data['observers']},
+                         {key: 2, 'ab': 1, 'AB': 1})
+        rows = {r['origin_id']: r for r in data['items'][0]['observers']}
+        self.assertEqual((rows[key]['count'], rows[key]['best_rssi']), (2, -74))
+
     def test_repeats_identity_labels_metrics_and_restart(self):
         public_key = 'dd4c' + '0' * 60
         seed_nodes(self.path, {public_key: 'Funkfeuer'})

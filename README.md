@@ -1124,6 +1124,22 @@ Der Tab **Observer** zeigt je Station den Noise Floor, das zuletzt über MQTT
 gemeldete Funkprofil und den Offline-Status. Details zu Datenquellen, Historie
 und Zeitabfragen stehen in [Observer-Radioprofile](docs/observer-radio.md).
 
+Suche nach Name oder ID und Filter für Kontakt und Funkprofil lassen sich
+kombinieren. Sichtbar sind Kontakte der letzten 24 Stunden. „Offline“ bedeutet
+mindestens 15 Minuten ohne beobachteten Kontakt. Bei unterbrochenem Datenstrom
+beruht die Anzeige auf dem letzten bekannten Stand. Der Noise Floor beschreibt
+den lokalen Rauschpegel. Die Empfangswerte einzelner Nodes stehen im Vergleich.
+
+„Messzeiten und Funkdaten“ zeigt die vollständige ID, den letzten Kontakt,
+verfügbare Quell- und Empfangszeiten des Noise Floors sowie Meldezeiten der
+einzelnen Funkparameter. Für ein vollständiges aktuelles Profil müssen Frequenz,
+Bandbreite, SF und CR mit Meldezeiten aus den letzten 24 Stunden vorliegen.
+Widersprüchliche Angaben haben beim Filtern Vorrang vor veralteten Angaben.
+
+Zwei Karten über „Vergleichen“ in der gewünschten Reihenfolge markieren und
+„Archivvergleich“ öffnen. Stationen ohne archivierte RX-Daten können im
+Vergleich fehlen. „Zurücksetzen“ leert die Filter und die Kartenauswahl.
+
 ### Observer-Vergleich · A / B
 
 Der zusätzliche Tab **Observer A / B** vergleicht zwei auswählbare Empfangsstationen.
@@ -1131,7 +1147,10 @@ Die MQTT-Felder `origin_id` (stabile technische Kennung) und `origin` (Anzeigena
 werden pro RX-Empfang im Paket-JSON und als eigene Archivspalten gespeichert.
 Gleiche Namen verbinden keine Stationen; eine Namensänderung bei gleicher ID erzeugt
 keine neue Station. Observer A und B werden im Tab explizit ausgewählt und die Auswahl
-wird lokal im Browser gespeichert.
+wird lokal im Browser gespeichert. Vollständige hexadezimale Observer-IDs
+werden beim Vergleich unabhängig von der Schreibweise zusammengeführt.
+Die Gesamtzahlen für gemeinsame und nur einseitig beobachtete Kennungen
+bleiben beim Filtern der Tabelle sichtbar.
 
 Die Tabelle zeigt je Node und Observer den besten SNR, besten RSSI, letzten lokalen
 Empfang und die RX-Anzahl über das gesamte Archiv. Filter: nur A, nur B oder
