@@ -14,12 +14,17 @@ und Theme-Auswahl. Der [Desktop](DESIGN_SYSTEM.md) bleibt unabhängig.
 - Die fünf gleich breiten Plätze sind Kanäle, Live, Karte, Mesh und Mehr.
   Jeder Eintrag kombiniert Symbol und Text und ist mindestens 48 px hoch.
   Der aktive Bereich erhält eine mintfarbene Fläche und `aria-current`.
-  Live, Karte und Mesh bleiben bis zur jeweiligen Umsetzung deaktiviert.
+  Karte und Mesh bleiben bis zur jeweiligen Umsetzung deaktiviert.
 - `/mobile` und `/mobile/channels` öffnen die Kanalliste. Kanal, Nachricht
   und Ausbreitung bleiben im Browserverlauf der Kanalansicht.
   `/mobile/more` öffnet Mehr, `/mobile/settings` die Einstellungen.
   Zurück folgt dem Verlauf innerhalb der App. Beim direkten Einstieg in die
   Einstellungen führt Zurück zu Mehr und von dort zur Kanalliste.
+- `/mobile/live` verwendet kompakte Karten für Paketgruppen. Die Typen sind
+  beschriftet und farblich unterschieden. SNR bleibt in dB sichtbar, ergänzt
+  durch einen, zwei oder drei Balken für unter −2, −2 bis 0 und über 0 dB.
+  Fehlende Messwerte erhalten einen Gedankenstrich. Filter und Details öffnen
+  sich als modale Bereiche am unteren Rand mit eigenem Scrollbereich.
 - Neue Ansichten erhalten eine explizite Serverroute und müssen bei direktem
   Aufruf und Neuladen funktionieren. Ausstehende Abrufe beim Ansichtswechsel
   abbrechen. Verdeckte Ansichten dürfen den sichtbaren Inhalt nicht ersetzen.
@@ -45,4 +50,5 @@ zusätzlich den Live-Abgleich testen.
 ```sh
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_archive.py
 PYTHONPATH=. .venv/bin/python tests/browser_mobile_live.py
+PYTHONPATH=. .venv/bin/python tests/browser_mobile_packets.py
 ```

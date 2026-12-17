@@ -206,7 +206,7 @@ def exercise(browser, worker, width, height, scheme):
     expect(page.locator('#bar-title')).to_have_text('Empfangsdetails')
     page.get_by_role('button', name='Kanäle').tap()
     expect(page.locator('.channel-row')).to_have_count(2)
-    assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/mobile.css',
+    assert seen == {'/mobile', '/static/mobile/mobile.js', '/static/mobile/live.js', '/static/mobile/mobile.css',
                     '/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css',
                     '/api/channels', '/api/archive/messages', '/api/archive/messages/55/receptions',
                     '/api/archive/messages/55/propagation'}

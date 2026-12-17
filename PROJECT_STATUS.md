@@ -2,6 +2,21 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 3 – Mobiler Live-Paketmonitor
+
+Stand 17.12.2026. [Mobile Live](static/mobile/live.js) unter `/mobile/live`
+nutzt die vorhandenen sequenzierten Paketdeltas und Snapshots. Die übrigen
+mobilen Bereiche bleiben beim Signalstrom. Karten, SNR, Pause, Leseposition,
+Filter und Empfangsdetails sind in der [README](README.md) beschrieben.
+Keine Änderung an MQTT, Archivschema, Desktop oder WebSocket-Format.
+
+319 Python-Tests sowie beide bisherigen mobilen Chromium-Tests bestanden.
+Der [Monitortest](tests/browser_mobile_packets.py) bestand bei 320, 393 und
+430 px Breite in beiden Themes. Geprüft wurden unter anderem Gruppenwechsel,
+Entfernung aus dem Puffer, Pause, Scrollposition, Suche, JSON, Sequenzlücken,
+Sichtbarkeitswechsel und Rückkehr zum Signalstrom. ASGI und simulierte
+WebSocket-Meldungen, kein Live-Broker und kein physisches Smartphone.
+
 ## Sprint 2 – Mobile Grundlage
 
 Stand 17.12.2026. [Mobiles Designsystem](MOBILE_DESIGN_SYSTEM.md),

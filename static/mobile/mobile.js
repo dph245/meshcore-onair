@@ -4,6 +4,7 @@
   const brand = document.querySelector('#brand');
   const back = document.querySelector('#back');
   const channelsTab = document.querySelector('#channels-tab');
+  const liveTab = document.querySelector('#live-tab');
   const moreTab = document.querySelector('#more-tab');
   const connection = document.querySelector('#connection');
   const newMessages = document.querySelector('#new-messages');
@@ -837,7 +838,7 @@
       if (!restore && previous.channel && !previous.message && archives.has(previous.channel)) {
         previous.archive.scroll = screen.scrollTop;
       }
-      if (!previous.channel && !previous.menu) channelScroll = screen.scrollTop;
+      if (!previous.channel && !previous.menu && !previous.live) channelScroll = screen.scrollTop;
     }
 
     const archive = channel ? archives.get(channel) : null;
@@ -849,7 +850,23 @@
     cancelSync();
     newMessages.hidden = true;
     view.menu = location.pathname === '/mobile/more' || location.pathname === '/mobile/settings';
+    const live = location.pathname === '/mobile/live';
+    if (previous && Boolean(previous.live) !== live) {
+      disconnect('Verbinden …');
+      reconnectDelay = 1000;
+      queueMicrotask(connect);
+    }
+    liveTab.removeAttribute('aria-current');
     moreTab.removeAttribute('aria-current');
+    if (live) {
+      channelsTab.removeAttribute('aria-current');
+      liveTab.setAttribute('aria-current', 'page');
+      back.hidden = brand.hidden = true;
+      title.hidden = false;
+      title.textContent = 'Live';
+      view.live = mobilePacketMonitor(screen, view.controller.signal, node, action);
+      return;
+    }
     if (view.menu) {
       channelsTab.removeAttribute('aria-current');
       moreTab.setAttribute('aria-current', location.pathname === '/mobile/more' ? 'page' : 'location');
@@ -918,7 +935,7 @@
   }
 
   function needsSync(view) {
-    if (view.menu) return false;
+    if (view.menu || view.live) return false;
     if (view.channel) {
       const { archive } = view;
       return archive.liveCursor && (archive.epoch !== epoch || view.syncOnEntry || pending(view.channel, archive.latest)
@@ -1102,6 +1119,12 @@
     if (policyStatus && nextPolicy.some((value, index) => value !== policyStatus[index])) {
       signals.clear();
       invalidate();
+      if (current.live && !snapshot) {
+        // The discarded groups cannot be reconstructed from a delta alone.
+        sequence = null;
+        socket.close();
+        return;
+      }
     }
     policyStatus = nextPolicy;
     if (snapshot || frame.resync) {
@@ -1110,6 +1133,10 @@
     }
     if (snapshot || Object.hasOwn(status, 'connected')) mqttConnected = status.connected;
     setConnection(mqttConnected ? 'Live' : 'MQTT getrennt', mqttConnected === true);
+    if (current.live) {
+      current.live.receive(frame);
+      return;
+    }
     let relevant = snapshot || frame.resync;
     for (const [name, marker] of Object.entries(frame.channels ?? {})) {
       if (channelSignal(name, marker)) relevant = true;
@@ -1136,7 +1163,7 @@
     clearTimeout(reconnectTimer);
     setConnection('Verbinden …');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const stream = socket = new WebSocket(`${protocol}//${location.host}/ws?stream=signal`);
+    const stream = socket = new WebSocket(`${protocol}//${location.host}/ws?stream=${current.live ? 'delta' : 'signal'}`);
     handshakeTimer = setTimeout(() => stream.close(), 12000);
     stream.onmessage = event => { if (socket === stream) receive(event); };
     stream.onerror = () => stream.close();
@@ -1204,7 +1231,7 @@
       panel.append(node('p', '', 'Die Auswahl gilt für OnAir Mobile in diesem Browser.'));
     } else {
       panel.append(action('Einstellungen', () => openSection('settings'), 'menu-link'),
-        node('p', '', 'Live, Karte, Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
+        node('p', '', 'Karte, Mesh Live und die Archivrecherche sind für kommende Versionen geplant.'));
     }
     screen.replaceChildren(panel);
     screen.scrollTop = 0;
@@ -1221,6 +1248,7 @@
   applyTheme();
   systemTheme.addEventListener('change', applyTheme);
   history.scrollRestoration = 'manual';
+  liveTab.addEventListener('click', () => openSection('live'));
   moreTab.addEventListener('click', () => {
     if (location.pathname === '/mobile/settings') back.click();
     else openSection('more');
@@ -1231,7 +1259,7 @@
     } else history.back();
   });
   channelsTab.addEventListener('click', () => {
-    if (current.menu) openSection('channels');
+    if (current.menu || current.live) openSection('channels');
     else if (current.channel) history.go(current.propagation ? -3 : current.message ? -2 : -1);
   });
   window.addEventListener('popstate', event =>

@@ -196,8 +196,22 @@ Unbekannte Kanäle liefern HTTP 404.
 **OnAir Mobile** öffnet unter `/mobile` oder `/mobile/channels` die Kanalliste.
 Unter **Mehr → Einstellungen** (`/mobile/settings`) lässt sich die
 mobile Darstellung unabhängig vom Desktop auf Hell, Dunkel oder die
-Geräteeinstellung setzen. Live, Karte und Mesh sind für spätere Sprints
+Geräteeinstellung setzen. Karte und Mesh sind für spätere Sprints
 vorgesehen. Details stehen im [mobilen Designsystem](MOBILE_DESIGN_SYSTEM.md).
+
+**Mobile Live** (`/mobile/live`) zeigt die zuletzt empfangenen Paketgruppen
+zuerst. Jede Karte nennt Uhrzeit, Observer, Hops und SNR des jüngsten Empfangs.
+× gibt die Anzahl der Empfänge in der Gruppe an. Antippen öffnet die Details
+der letzten bis zu 50 Empfänge einschließlich Paketdaten. Die ersten 40 Gruppen
+erscheinen sofort, weitere auf Abruf. Der Live-Puffer umfasst bis zu 500 Gruppen.
+Der Typfilter gilt für die jüngste Meldung, die Textsuche durchsucht auch
+ältere gepufferte Empfänge der Gruppe.
+
+Beim Scrollen bleibt die Liste stehen. „Neue Empfänge ↑“ springt zum aktuellen
+Stand. „Pause“ friert die Anzeige ein, der Empfang läuft weiter. „Fortsetzen“
+zeigt den neuesten Stand. Nur die aktive Live-Ansicht bezieht den Paketstrom
+über `/ws?stream=delta`. Die Kanäle nutzen weiterhin `/ws?stream=signal`.
+Beim Wechsel in den Hintergrund trennt die App die Verbindung.
 
 **Channels** bietet die beim Serverstart aus `channels.json` geladenen Kanäle
 einschließlich des Standardkanals **Public** zur Auswahl. Der Verlauf
