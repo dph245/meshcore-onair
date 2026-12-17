@@ -394,7 +394,12 @@ window.TraceLinks = (() => {
     const list = text('div', '');
     samples.hidden = true;
     samples.append(text('summary', 'Einzelmessungen'), list);
-    panel.append(text('h3', linkName(link)), plot, samples);
+    const targets = text('div', '', 'trace-map-targets');
+    targets.append('Aktuelle Karte: ');
+    for (const endpoint of link.endpoints) {
+      targets.append(repeaterMapLink(endpoint.public_key, name(endpoint), name(endpoint)));
+    }
+    panel.append(text('h3', linkName(link)), targets, plot, samples);
     loadSamples({params, request, names, readings, samples, list});
   }
 

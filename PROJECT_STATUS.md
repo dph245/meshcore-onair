@@ -2,6 +2,21 @@
 
 [Roadmap für Desktop und Mobile](ROADMAP.md)
 
+## Sprint 13 – Kartenintegration
+
+Stand 17.12.2026. Die Desktop-Karte bietet eine Auswahl mit Public Key,
+kopierbarem Direktlink und Wechsel zu aktuellen oder archivierten
+Repeater-Empfängen. Gültige Repeater-ADVERTs in Live und Archiv sowie
+beide Endpunkte einer historischen TRACE-Strecke verlinken auf die aktuelle
+Karte. Die Empfangskarte einzelner Archivpakete bleibt eigenständig.
+Keine Änderungen an MQTT, Archivschema, APIs oder der mobilen Oberfläche.
+
+18 Deno-Skripte und lokale Chromium-Prüfungen für Kartenauswahl, historische
+Standorte, DX, TRACE, Archiv, Live-Filter und Repeater-Verlauf bestanden.
+Kartenprüfung mit simulierten Kacheln und bis zu 1 600 synthetischen Nodes.
+Direktlinks mit Neuladen, ungültigen Präfixen, simulierter Zwischenablage,
+manuellem Kopieren und fehlenden Empfangsbelegen geprüft. Kein VPS-Test.
+
 ## Sprint 12 – Live View
 
 Stand 17.12.2026. Suche nach Inhalt, Kanal, Kennungen und Hash sowie

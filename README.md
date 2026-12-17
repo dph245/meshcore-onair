@@ -932,6 +932,25 @@ ergänzt die aktuelle Liste um `archived`.
 Beim ersten Start wird automatisch eine indizierte Hop-Zuordnung
 in der Pakettabelle ergänzt und aus vorhandenen Archivdaten befüllt (Schema 4).
 
+**Kartenlinks und Repeater-Empfänge.** Nach der Auswahl eines Repeaters
+zeigt die Seitenleiste den Namen und den vollständigen Public Key.
+„Kartenlink kopieren“ erzeugt einen Link der Form `/map#repeater=<Public Key>`.
+Bei fehlendem Zugriff auf die Zwischenablage erscheint ein markiertes Textfeld
+zum manuellen Kopieren. Der Link enthält nur die 64-stellige HEX-Kennung.
+Beim Öffnen gelten die aktuellen Positions- und Sichtbarkeitsregeln.
+Historische Standorte bleiben standardmäßig ausgeblendet. Ein Präfix im
+Link reicht für die automatische Auswahl nicht aus.
+
+„Repeater-Empfänge“ öffnet die aktuellen oder archivierten direkten Empfänge
+zum exakten Schlüssel. Ein Treffer als Observer oder im Namen genügt dafür
+nicht. „Auf Karte anzeigen“ führt zurück zur Karte. Im Live-View und im Archiv
+öffnet „Repeater auf Karte“ die gleiche Auswahl für gültig signierte
+Repeater-ADVERTs. Die Empfangskarte im Archiv zeigt weiterhin den einzelnen
+historischen Empfang. In der TRACE-Streckenauswahl führen die beiden Links
+unter „Aktuelle Karte“ zu den heutigen Karteneinträgen der Endpunkte.
+Sie belegen keinen Standort zum Messzeitpunkt. Die Links aus Live, Archiv
+und TRACE lassen sich auch über das Kontextmenü in einem neuen Tab öffnen.
+
 Der Tab **Map** startet mit dem Linkmodus **Ausgewählter Repeater** und ohne
 normale Linkstrecken. Die dauerhaft erreichbare Auswahl oberhalb der Karte bietet
 **Keine Links**, **Ausgewählter Repeater** und **Alle Links (Expertenmodus)**.

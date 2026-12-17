@@ -1394,3 +1394,32 @@ main, [role="tabpanel"], .noise-scroll, .archive form>label{min-width:0}
     gap:16px; align-items:start; padding-block:12px;
   }
 }
+
+/* Desktop map selection and cross-view actions */
+#map-selection-detail:not([hidden]) {
+  display:grid; gap:7px; padding:10px; margin-block:8px;
+  overflow-wrap:anywhere; color:var(--ui-ink); background:var(--ui-surface);
+  border:1px solid var(--ui-rule); border-radius:var(--ui-radius);
+}
+#map-selection-detail strong { color:var(--ui-repeater) }
+#map-selection-key { font:12px/1.45 var(--ui-mono); color:var(--ui-muted) }
+#map-selection-detail > * { min-width:0; max-width:100% }
+#map-selection-detail [hidden] { display:none }
+@media (min-width:951px) {
+  #panel-map .map-selection-tools {
+    padding:10px; border:1px solid var(--ui-rule); border-radius:var(--ui-radius);
+    background:var(--ui-surface); color:var(--ui-ink); font:13px/1.45 var(--ui-sans);
+  }
+  #panel-map .map-selection-tools :is(button,input,select) {
+    font:inherit; min-height:32px; border-radius:var(--ui-radius);
+    background:var(--ui-surface); color:var(--ui-ink); border:1px solid var(--ui-control-border);
+  }
+  #panel-map .map-selection-tools button:disabled { opacity:.58 }
+  #panel-map .map-selection-tools button:enabled:hover { background:var(--ui-press) }
+  #panel-map .map-selection-tools :focus-visible { outline:2px solid var(--ui-accent) }
+  #panel-map .map-selection-tools #map-dx-analysis:enabled { color:var(--ui-accent); background:var(--ui-mint) }
+  #map-selected-repeater { color:var(--ui-repeater); font-weight:600 }
+}
+.trace-map-targets { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px }
+.repeater-map-link { display:inline-block; padding:5px 0; color:var(--ui-path); overflow-wrap:anywhere; text-underline-offset:3px }
+:is(button, .ui-control) + .repeater-map-link { margin-inline-start:10px }

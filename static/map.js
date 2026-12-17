@@ -141,7 +141,82 @@ function updateMapArrow(view, direction, from, to, enabled, color, geometryChang
   if (styleChanged) view[direction].setStyle({color});
 }
 
+function mapSelectionLink(key) {
+  return '/map#repeater=' + key;
+}
+
+function repeaterMapLink(key, name, label) {
+  const link = text('a', label, 'repeater-map-link');
+  link.href = mapSelectionLink(key.toLowerCase());
+  link.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openMapRepeater(key, name);
+  });
+  return link;
+}
+
+let invalidMapLink = false;
+
+function restoreMapSelection() {
+  const match = /^#repeater=([a-f0-9]{64})$/i.exec(location.hash);
+  invalidMapLink = false;
+  if (!match) {
+    if (location.hash.startsWith('#repeater=')) {
+      selectMapRepeater(null);
+      invalidMapLink = true;
+      document.getElementById('map-repeater-search').value = '';
+      renderMapRepeaterSearch();
+    }
+    return;
+  }
+  pendingMapRepeater = {id: match[1].toLowerCase()};
+  applyPendingMapRepeater(Boolean(lastMapNodes && !mapLoading));
+}
+
+function updateMapSelectionDetail(key) {
+  const panel = document.getElementById('map-selection-detail');
+  const previous = document.getElementById('map-selection-key').textContent;
+  panel.hidden = !key;
+  if (previous !== (key || '')) {
+    document.getElementById('map-selection-key').textContent = key || '';
+    document.getElementById('map-copy').textContent = 'Kartenlink kopieren';
+    document.getElementById('map-share-url').hidden = true;
+  }
+  if (key) document.getElementById('map-selection-name').textContent = mapMarkers.get(key).label || 'Repeater';
+}
+
+document.getElementById('map-copy').addEventListener('click', async () => {
+  const key = selectedMapRepeater;
+  if (!key) return;
+  const url = location.origin + mapSelectionLink(key);
+  const button = document.getElementById('map-copy');
+  try {
+    await navigator.clipboard.writeText(url);
+    if (selectedMapRepeater === key) button.textContent = 'Kopiert';
+  } catch {
+    if (selectedMapRepeater !== key) return;
+    const input = document.getElementById('map-share-url');
+    input.value = url;
+    input.hidden = false;
+    input.select();
+    button.textContent = 'Bitte manuell kopieren';
+  }
+});
+
+document.getElementById('map-receptions').addEventListener('click', () => {
+  if (selectedMapRepeater) openRepeaterReceptions(selectedMapRepeater);
+});
+
 function selectMapRepeater(identity) {
+  pendingMapRepeater = null;
+  if (window.location?.pathname === '/map' && location.hash.startsWith('#repeater=')) {
+    history.replaceState(null, '', identity ? mapSelectionLink(identity) : '/map');
+  }
+  if (invalidMapLink) {
+    invalidMapLink = false;
+    renderMapRepeaterSearch();
+  }
   selectedMapRepeater = identity;
   drawMapNeighbors();
   if (mapLinksWanted() && neighborSignature === undefined) loadMapNeighbors();
@@ -171,22 +246,23 @@ function focusMapRepeater(identity) {
 function applyPendingMapRepeater(loaded = false) {
   if (!pendingMapRepeater) return;
   if (document.getElementById('panel-map').hidden) { pendingMapRepeater = null; return; }
-  if (focusMapRepeater(pendingMapRepeater.id)) pendingMapRepeater = null;
-  else if (loaded) {
+  const target = pendingMapRepeater;
+  if (focusMapRepeater(target.id)) return;
+  if (loaded) {
     selectMapRepeater(null);
-    document.getElementById('map-repeater-search').value = pendingMapRepeater.id;
+    document.getElementById('map-repeater-search').value = target.id;
     renderMapRepeaterSearch();
-    document.getElementById('map-repeater-search-status').textContent = repeaterMapVisibility.hidden(pendingMapRepeater.id)
+    document.getElementById('map-repeater-search-status').textContent = repeaterMapVisibility.hidden(target.id)
       ? 'Hash-Präfix-Kollision: Standort ausgeblendet.'
-      : mapHistoricalHidden(pendingMapRepeater.id)
+      : mapHistoricalHidden(target.id)
         ? 'Historischer Repeater ausgeblendet. „Historische Repeater anzeigen“ aktivieren.'
-        : `${pendingMapRepeater.name || pendingMapRepeater.id.slice(0, 6)}: derzeit nicht auf der Karte verfügbar (keine aktuelle Kartenposition).`;
-    pendingMapRepeater = null;
+        : `${target.name || target.id.slice(0, 6)}: derzeit nicht auf der Karte verfügbar (keine aktuelle Kartenposition).`;
   }
 }
 
 function openMapRepeater(identity, name = '') {
-  pendingMapRepeater = {id: identity, name};
+  if (!/^[a-f0-9]{64}$/i.test(identity)) return;
+  pendingMapRepeater = {id: identity.toLowerCase(), name};
   selectTab(document.getElementById('tab-map'));
   applyPendingMapRepeater(!!lastMapNodes && !mapLoading);
 }
@@ -208,7 +284,10 @@ function renderMapRepeaterSearch() {
   const status = document.getElementById('map-repeater-search-status');
   list.replaceChildren();
   document.getElementById('map-repeater-more').hidden = true;
-  if (!query) { status.textContent = ''; return; }
+  if (!query) {
+    status.textContent = invalidMapLink ? 'Ungültiger Kartenlink. Bitte einen vollständigen Public Key verwenden.' : '';
+    return;
+  }
   const matches = mapRepeaterDirectory.filter(item =>
     (item.name || '').toLocaleLowerCase('de-DE').includes(query) || item.public_key.toLowerCase().startsWith(query));
   status.textContent = `${matches.length} bekannte Repeater gefunden${matches.length > 1 ? ' · Bitte einen Kandidaten auswählen.' : ''}`;
@@ -238,6 +317,7 @@ function drawMapNeighbors() {
     document.getElementById('map-neighbors-status').textContent = mapNeighborStatus;
     return;
   }
+  updateMapSelectionDetail(selectedMapRepeater);
   const showLinks = mapLinksWanted();
   const focused = showLinks && mapLinkMode === 'selected' && selectedMapRepeater !== null;
   const visibleNodes = new Set(focused ? [selectedMapRepeater] : []);
@@ -696,6 +776,8 @@ document.getElementById('map-dx-analysis').addEventListener('click', async () =>
 document.getElementById('map-link-mode').value = 'selected';
 document.getElementById('map-link-mode').addEventListener('change', event => setMapLinkMode(event.target.value));
 document.getElementById('map-repeater-search').addEventListener('input', () => {
+  pendingMapRepeater = null;
+  invalidMapLink = false;
   mapSearchLimit = 30;
   renderMapRepeaterSearch();
 });

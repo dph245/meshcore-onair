@@ -251,6 +251,12 @@ function receptionPath(packet) {
 }
 // Each entry owns the summary row and, when expanded, its adjacent detail row.
 const liveRows = new Map();
+function appendRepeaterMapAction(container, packet) {
+  const key = repeaterMapVisibility.repeaterKey(packet);
+  if (!key || !/^[a-f0-9]{64}$/i.test(key)) return;
+  container.append(repeaterMapLink(key, packet.decoded.advert.name, 'Repeater auf Karte'));
+}
+
 function renderLiveGroup(group, filtered) {
   const fragment = document.createDocumentFragment();
   const p = group.latest, d = p.decoded, open = expanded.has(group.id);
@@ -372,6 +378,7 @@ function renderLiveGroup(group, filtered) {
         };
         block.append(isolate);
       }
+      appendRepeaterMapAction(block, reception);
       const path = receptionPath(reception);
       block.append(path);
       if ([2, 3].includes(decoded.route_type) && decoded.payload_type !== 9) block.append(text('div', path.title, 'muted'));
@@ -604,12 +611,26 @@ setInterval(() => {
 let repeatersLoading = false;
 let repeaterOverview = null;
 const archivedRepeaterPicker = document.getElementById('repeaters-archived');
+
+function openRepeaterReceptions(key) {
+  resetRepeaterFilters();
+  archivedRepeaterPicker.value = '';
+  requestedRepeater = key.toLowerCase();
+  document.getElementById('repeater-query').value = requestedRepeater;
+  selectTab(document.getElementById('tab-repeaters'));
+  if (repeaterOverview) renderRepeaterResults();
+  else if (paused) document.getElementById('repeaters-status').textContent = 'Zum Laden der Empfänge die Ansicht fortsetzen.';
+  document.getElementById('panel-repeaters').scrollTop = 0;
+  document.getElementById('repeater-query').focus({preventScroll:true});
+}
+
 archivedRepeaterPicker.addEventListener('change', () => {
   resetRepeaterFilters();
   renderRepeaterResults();
 });
 
 function filterRepeaterOverview() {
+  requestedRepeater = null;
   selectedRepeaters = null;
   if (archivedRepeaterPicker.value) {
     archivedRepeaterPicker.value = '';
@@ -625,7 +646,9 @@ document.getElementById('repeater-reset').addEventListener('click', () => {
 
 function renderRepeaterResults() {
   const {items, archived = []} = repeaterOverview;
-  const previous = archivedRepeaterPicker.value;
+  const previous = requestedRepeater
+    ? archived.find(item => item.id.toLowerCase() === requestedRepeater)?.id || ''
+    : archivedRepeaterPicker.value;
   const historical = archived.find(item => item.id === previous);
   const archiveOptions = JSON.stringify(archived.map(item => [item.id, item.name]));
   if (archivedRepeaterPicker.dataset.options !== archiveOptions) {
@@ -634,8 +657,9 @@ function renderRepeaterResults() {
       new Option(`${item.name} · ${item.id.length === 64 ? item.id.slice(0, 12) : item.id}`, item.id)));
     archivedRepeaterPicker.dataset.options = archiveOptions;
     archivedRepeaterPicker.disabled = !archived.length;
-    archivedRepeaterPicker.value = historical?.id ?? '';
   }
+  const archiveId = historical?.id ?? '';
+  if (archivedRepeaterPicker.value !== archiveId) archivedRepeaterPicker.value = archiveId;
   if (previous && !historical && items.some(item => item.id === previous)) {
     selectedRepeaters = new Set([previous]);
   }
@@ -962,6 +986,7 @@ function showArchiveReception(entry, item, content) {
     mapButton.onclick = () => showReceptionMap(item.id);
     archiveDetail.append(mapButton);
   }
+  appendRepeaterMapAction(archiveDetail, p);
   appendPayloadDetails(archiveDetail, d);
   const raw = document.createElement('details');
   raw.append(text('summary', 'Rohdaten · JSON'), text('pre', JSON.stringify(p, null, 2)));
@@ -1113,6 +1138,7 @@ function showLocationTab() {
   if (archiveDialog.open) archiveDialog.close();
   if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab, false);
   else if (tab.id === 'tab-channels') ChannelView.open();
+  if (tab.id === 'tab-map') restoreMapSelection();
   if (tab.id === 'tab-archive' && location.hash.startsWith('#search?')) restoreArchiveLink();
   if (focusTab) tab.focus({preventScroll: true});
 }

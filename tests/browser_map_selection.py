@@ -2,7 +2,7 @@
 from copy import deepcopy
 from math import sin, cos
 from playwright.sync_api import sync_playwright, expect
-from browser_meshlive import route_page, NODES
+from browser_meshlive import route_page, NODES, packet, emit
 
 KEYS = [prefix.ljust(64, '0') for prefix in ['dd4c41a1', 'dd4c42d1', 'dd4c43b1', 'eeeeffff']]
 NAMES = ['Funkfeuer Bridge 02', 'Funkfeuer Ampleben', 'Früherer Kandidat <test>', 'Fernstation']
@@ -217,10 +217,81 @@ def refresh_regression(page):
     print('Map refresh: unchanged data, metadata, labels, offsets, zoom, removal and addition passed', flush=True)
 
 
+def selection_links(browser):
+    page = browser.new_page(viewport=dict(width=1366, height=800))
+    page.add_init_script(MANUAL_REFRESH)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    route_page(page, [])
+    page.route('**/api/map-nodes', lambda r: r.fulfill(json=dict(
+        items=NODES, repeaters=DIRECTORY, inactive=0, without_position=1)))
+    page.route('**/api/repeater-neighbors/map', lambda r: r.fulfill(json=LINKS))
+    def item(index):
+        return dict(id=KEYS[index], name=NAMES[index], tokens=[KEYS[index][:6]],
+                    last_seen=100, count=2, observers=[])
+    active = item(0)
+    active['observers'] = [dict(origin_id=KEYS[2], origin='Observer', last_seen=100)]
+    page.route('**/api/repeaters?*', lambda r: r.fulfill(json=dict(items=[active], archived=[item(1)])))
+    page.route('**/api/repeater-history?*', lambda r: r.fulfill(json=dict(
+        points=[], observers=[], total=0, sampled=False, valid_for=None)))
+    url = 'http://selection.test/map#repeater='
+    page.goto(url + 'dd4c')
+    expect(page.locator('#map-repeater-search-status')).to_contain_text('Ungültiger Kartenlink')
+    expect(page.locator('#map-selection-detail')).to_be_hidden()
+    for i in [0, 1, 2]:
+        page.goto(url + KEYS[i].upper())
+        expect(page.locator('#map-selection-key')).to_have_text(KEYS[i])
+        expect(page.locator('#node-map .map-repeater-selected')).to_have_count(1)
+        if not i:
+            page.locator('#map-copy').click()
+            expect(page.locator('#map-share-url')).to_have_value(url + KEYS[i])
+            page.reload()
+            expect(page.locator('#map-selection-key')).to_have_text(KEYS[i])
+            page.evaluate('''Object.defineProperty(navigator, "clipboard",
+                {value: {writeText: async value => { window.copiedURL = value; }}})''')
+            page.locator('#map-copy').click()
+            expect(page.locator('#map-copy')).to_have_text('Kopiert')
+            assert page.evaluate('window.copiedURL') == url + KEYS[i]
+            page.wait_for_function('!nodeMap._animatingZoom && !nodeMap._panAnim?._inProgress')
+            page.screenshot(path='/tmp/onair-map-selection.png')
+        page.locator('#map-receptions').click()
+        visible = page.locator('.repeater-entry:visible')
+        if i == 2:
+            expect(page.locator('#repeaters-selection-empty')).to_contain_text('Keine direkten Empfänge')
+            expect(visible).to_have_count(0)
+        else:
+            expect(visible).to_have_count(1)
+            expect(visible.locator('.repeater-identity')).to_contain_text(KEYS[i])
+            expect(page.locator('#repeaters-archived')).to_have_value(KEYS[i] if i else '')
+            visible.get_by_text('Auf Karte anzeigen').click()
+            expect(page.locator('#map-selection-key')).to_have_text(KEYS[i])
+    page.locator('#tab-live').click()
+    advert = packet(1, [])
+    advert['decoded'].update(payload_name='ADVERT', payload_type=4, advert=dict(
+        public_key=KEYS[0], name=NAMES[0], node_type=2, signature_status='Gültig', timestamp=100))
+    emit(page, [advert], 'snapshot')
+    page.locator('#packets .expand').click()
+    page.locator('#packets').get_by_text('Repeater auf Karte').click()
+    expect(page.locator('#map-selection-key')).to_have_text(KEYS[0])
+    page.locator('#tab-archive').click()
+    page.evaluate('p => showArchiveReception(document.createElement("button"), {packet:p}, "Test")', advert)
+    page.locator('#archive-detail').get_by_text('Repeater auf Karte').click()
+    expect(page.locator('#panel-map')).to_be_visible()
+    page.locator('#tab-live').click()
+    advert['decoded']['advert']['signature_status'] = 'Ungültig'
+    emit(page, [advert], 'snapshot')
+    expect(page.locator('#packets .reception')).to_have_count(1)
+    expect(page.locator('#packets').get_by_text('Repeater auf Karte')).to_have_count(0)
+    assert not errors, errors
+    page.close()
+    print('Map links, exact active and archived matches and missing receptions passed', flush=True)
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
                                      args=['--no-sandbox', '--disable-dev-shm-usage'])
+        selection_links(browser)
         for width, height in [(1280, 900), (390, 844), (320, 568), (844, 390)]:
             page = browser.new_page(viewport=dict(width=width, height=height), has_touch=width < 1000)
             # In particular, do not overwrite the synthetic search directory

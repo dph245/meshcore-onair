@@ -183,6 +183,13 @@
 <div id="node-map" aria-label="OpenStreetMap mit bekannten MeshCore-Nodes"></div>
 <aside class="map-sidebar" aria-label="Kartenlegende und Bedienung">
 <h2>Map</h2>
+<div id="map-selection-detail" hidden>
+<strong id="map-selection-name"></strong>
+<span id="map-selection-key"></span>
+<button id="map-receptions" class="ui-control" type="button">Repeater-Empfänge</button>
+<button id="map-copy" class="ui-control" type="button">Kartenlink kopieren</button>
+<input id="map-share-url" class="ui-control" aria-label="Kartenlink" readonly hidden>
+</div>
 <div id="map-modes" class="map-toolbar" aria-label="Kartenmodus">
 <button type="button" data-mode="nodes" aria-pressed="true">Repeater / Nodes</button>
 <button type="button" data-mode="paths" aria-pressed="false">Pfade</button>

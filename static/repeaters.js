@@ -1,4 +1,5 @@
 const repeaterViews = new Map();
+let requestedRepeater = null;
 const repeaterChoices = new Map();
 let selectedRepeaters = null; // null shows all, a Set selects individual repeaters.
 const repeaterTimeFormat = new Intl.DateTimeFormat('de-DE', {
@@ -28,6 +29,7 @@ function repeaterMatches(item, query, scope) {
 }
 
 function resetRepeaterFilters() {
+  requestedRepeater = null;
   document.getElementById('repeater-query').value = '';
   document.getElementById('repeater-scope').value = '';
   selectedRepeaters = null;
@@ -39,7 +41,8 @@ function updateRepeaterSelection() {
   const scope = document.getElementById('repeater-scope').value;
   let visible = 0, matches = 0;
   for (const [id, view] of repeaterViews) {
-    const match = !view.isArchived && repeaterMatches(view.item, query, scope);
+    const match = !view.isArchived && (requestedRepeater
+      ? id.toLowerCase() === requestedRepeater : repeaterMatches(view.item, query, scope));
     if (match) matches++;
     const choice = repeaterChoices.get(id);
     if (choice) choice.hidden = !match;
@@ -54,8 +57,9 @@ function updateRepeaterSelection() {
       ? selectedRepeaters === null : selectedRepeaters === null || selectedRepeaters.has(id)));
   }
   const empty = document.getElementById('repeaters-selection-empty');
-  empty.hidden = !repeaterViews.size || visible > 0;
-  empty.textContent = matches ? 'Keine Repeater ausgewählt. Wähle einen Treffer oder „Alle“.'
+  empty.hidden = (!requestedRepeater && !repeaterViews.size) || visible > 0;
+  empty.textContent = requestedRepeater && !matches ? 'Keine direkten Empfänge für diesen Public Key im Archiv.'
+    : matches ? 'Keine Repeater ausgewählt. Wähle einen Treffer oder „Alle“.'
     : 'Keine Treffer. Suche oder Empfangsfilter ändern.';
   const total = document.getElementById('repeater-total');
   const summary = archived ? 'Archivansicht' : `Angezeigt: ${visible} von ${matches} Treffern`;
@@ -79,6 +83,7 @@ function renderRepeaterChoices(items) {
       button.type = 'button';
       button.addEventListener('click', () => {
         const fromArchive = !!archivedRepeaterPicker.value;
+        if (requestedRepeater) resetRepeaterFilters();
         if (item.id === 'all') selectedRepeaters = null;
         else if (fromArchive || selectedRepeaters === null) selectedRepeaters = new Set([item.id]);
         else if (selectedRepeaters.has(item.id)) selectedRepeaters.delete(item.id);
